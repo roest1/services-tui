@@ -1,0 +1,53 @@
+//! The `services` binary: a thin entry point.
+
+use services::{log::Log, sudo::Sudo, top::Top};
+use tui_core::Screen;
+
+const HELP: &str = "\
+services          what is failing, what is yours, and what is running
+services UNIT     straight to one unit's log
+services --sudo   start in sudo mode, if sudo works without a password
+
+Two tabs, named for the commands they stand for: systemctl and journalctl.
+The line at the bottom is always the command you would type for what you see.
+
+  j/k move \u{b7} h/l across \u{b7} gg/G ends \u{b7} / find \u{b7} k at the top row reaches the tabs
+  enter a unit's log, or a whole line \u{b7} a act on a unit \u{b7} r restart
+  c its file \u{b7} y copy the command \u{b7} S sudo mode \u{b7} - back \u{b7} ctrl-c quit
+
+Nothing is started or stopped without showing the command first.";
+
+fn main() -> std::io::Result<()> {
+    let mut sudo_mode = false;
+    let mut unit = None;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                // Rust turns a closed pipe into a panic: `services --help | head`.
+                unsafe {
+                    libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+                }
+                println!("{HELP}");
+                return Ok(());
+            }
+            "--sudo" => sudo_mode = true,
+            a if a.starts_with('-') || unit.is_some() => {
+                eprintln!("services: no such option: {a} (see services --help)");
+                std::process::exit(2);
+            }
+            a => unit = Some(a.to_string()),
+        }
+    }
+    let sudo = Sudo::new();
+    if sudo_mode {
+        if let Err(why) = sudo.try_on() {
+            eprintln!("{}", why.join("\n"));
+            std::process::exit(1);
+        }
+    }
+    let mut screens: Vec<Box<dyn Screen>> = vec![Box::new(Top::new(sudo.clone()))];
+    if let Some(name) = unit {
+        screens.push(Box::new(Log::of_unit(None, &name, sudo)));
+    }
+    tui_core::app::run_stack(screens)
+}

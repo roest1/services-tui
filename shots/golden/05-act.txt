@@ -1,0 +1,32 @@
+ingest.service
+ [ leave it as it is ]  │activating (auto-restart) for 4s
+   stop                 │
+   restart              │
+   disable              │
+   see its log          │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ enter does what the row says · < collapse · - back · ctrl-c quit

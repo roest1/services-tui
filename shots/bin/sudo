@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# sudo that never asks: `sudo -n -- PROGRAM ...`.
+while [[ ${1:-} == -* ]]; do shift; done
+AS_ROOT=1 exec "$@"

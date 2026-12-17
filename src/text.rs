@@ -1,0 +1,205 @@
+//! A screen of text: a unit's file, every field of a log line, or something to
+//! be told.
+
+use crate::cmd::{Cmd, Job};
+use crate::draw::{clock, colour, copy, wrapped, BLU, BOLD, DIM, FAINT, OFF, RED};
+use crate::journal::{field, Entry, Tally};
+use serde_json::Value;
+use std::time::Duration;
+use tui_core::{Action, Flow, Pane, Row, Screen, Split, Tick};
+
+pub struct Text {
+    title: String,
+    cmd: Option<Cmd>,
+    /// Above what the command said.
+    head: Vec<String>,
+    body: Vec<String>,
+    job: Option<Job<Vec<String>>>,
+    copied: bool,
+}
+
+impl Text {
+    pub fn said(title: &str, lines: Vec<String>) -> Self {
+        Self {
+            title: title.into(),
+            cmd: None,
+            head: Vec::new(),
+            body: lines,
+            job: None,
+            copied: false,
+        }
+    }
+
+    fn of(title: String, cmd: Cmd, head: Vec<String>, read: fn(&str) -> Vec<String>) -> Self {
+        let run = cmd.clone();
+        Self {
+            title,
+            cmd: Some(cmd),
+            head,
+            body: vec![colour(FAINT, "reading\u{2026}")],
+            job: Some(Job::new(move || {
+                let o = run.run();
+                if o.ok {
+                    read(&o.stdout)
+                } else {
+                    o.stderr.lines().map(|l| colour(RED, l)).collect()
+                }
+            })),
+            copied: false,
+        }
+    }
+
+    /// `systemctl cat`: the file, and every file that changes it.
+    pub fn unit_file(name: &str, cmd: Cmd) -> Self {
+        Self::of(name.into(), cmd, Vec::new(), |out| {
+            out.lines().map(unit_line).collect()
+        })
+    }
+
+    /// A line of the log, whole, with everything the journal has about it.
+    pub fn entry(e: &Entry, tally: Option<&Tally>, cmd: Cmd) -> Self {
+        let mut head = vec![
+            format!("{DIM}{}{OFF}", clock(e.seconds(), true)),
+            String::new(),
+        ];
+        if let Some(t) = tally.filter(|t| t.count > 1) {
+            head[0] = format!(
+                "{DIM}{} times, from {} to {}. This is the last one.{OFF}",
+                crate::draw::thousands(t.count),
+                clock(t.first, true),
+                clock(t.last.seconds(), true)
+            );
+        }
+        head.extend(e.message.lines().map(String::from));
+        head.push(String::new());
+        Self::of(e.ident.clone(), cmd, head, fields)
+    }
+}
+
+/// A unit file, with what is said to a person set back from what is said to
+/// systemd.
+fn unit_line(l: &str) -> String {
+    let t = l.trim_start();
+    if t.starts_with('#') || t.starts_with(';') {
+        return format!("{DIM}{l}{OFF}");
+    }
+    if t.starts_with('[') {
+        return format!("{BOLD}{l}{OFF}");
+    }
+    match l.split_once('=') {
+        Some((k, v)) if !k.contains(char::is_whitespace) => format!("{}={v}", colour(BLU, k)),
+        _ => l.into(),
+    }
+}
+
+fn fields(json: &str) -> Vec<String> {
+    let Ok(Value::Object(all)) = serde_json::from_str(json.lines().next().unwrap_or_default())
+    else {
+        return Vec::new();
+    };
+    let mut lines: Vec<(String, String)> = all
+        .iter()
+        // The message is above, and these are the journal's own bookkeeping.
+        .filter(|(k, _)| *k != "MESSAGE" && !k.starts_with("__"))
+        .filter_map(|(k, v)| Some((k.clone(), field(v)?)))
+        .collect();
+    lines.sort();
+    lines
+        .iter()
+        .map(|(k, v)| format!("{}={}", colour(BLU, k), v.replace('\n', " \u{23ce} ")))
+        .collect()
+}
+
+impl Screen for Text {
+    fn title(&self) -> String {
+        self.title.clone()
+    }
+
+    fn split(&self) -> Split {
+        Split::Full
+    }
+
+    fn rows(&mut self) -> Vec<Row> {
+        let cols = tui_core::term::Terminal::size().map_or(80, |s| s.0);
+        let cells = tui_core::app::full_label_cells(cols) as usize;
+        self.head
+            .iter()
+            .chain(&self.body)
+            .flat_map(|l| {
+                let whole: std::sync::Arc<str> = l.as_str().into();
+                let lines = if l.is_empty() {
+                    vec![String::new()]
+                } else {
+                    wrapped(l, cells)
+                };
+                lines
+                    .into_iter()
+                    .map(move |p| Row::leaf(p).part_of(whole.clone()))
+            })
+            .collect()
+    }
+
+    fn footer(&self) -> String {
+        match &self.cmd {
+            Some(_) if self.copied => "copied\n/ find".into(),
+            Some(c) => format!("$ {}\n/ find \u{b7} y copy the command", c.shown()),
+            None => String::new(),
+        }
+    }
+
+    fn pane(&mut self, _: usize, _: u16, _: u16) -> Pane {
+        Pane::default()
+    }
+
+    fn on_action(&mut self, action: Action, _: usize) -> Flow {
+        match (action, &self.cmd) {
+            (Action::Key('y'), Some(c)) => {
+                copy(&c.shown());
+                self.copied = true;
+                Flow::Dirty
+            }
+            _ => Flow::Continue,
+        }
+    }
+
+    fn tick(&mut self) -> Tick {
+        let Some(job) = &self.job else {
+            return Tick::Idle;
+        };
+        match job.take() {
+            None => Tick::Wake(Duration::from_millis(50)),
+            Some(lines) => {
+                self.body = lines.unwrap_or_default();
+                self.job = None;
+                Tick::Changed
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tui_core::width::unstyled;
+
+    #[test]
+    fn a_unit_file_keeps_every_character() {
+        for l in [
+            "[Service]",
+            "# why",
+            "ExecStart=/bin/a --b=c",
+            "  continued = x",
+            "",
+        ] {
+            assert_eq!(unstyled(&unit_line(l)), l);
+        }
+    }
+
+    #[test]
+    fn the_fields_are_the_ones_worth_reading() {
+        let got = fields(r#"{"__CURSOR":"s","MESSAGE":"m","_PID":"4","PRIORITY":"3"}"#);
+        let got: Vec<_> = got.iter().map(|l| unstyled(l).into_owned()).collect();
+        assert_eq!(got, ["PRIORITY=3", "_PID=4"]);
+        assert!(fields("").is_empty());
+    }
+}

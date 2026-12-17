@@ -1,0 +1,38 @@
+# What is failing comes first, and sudo mode opens the log.
+size 130 32
+run services-world
+wait ingest
+keys j
+wait closed to you
+shot 01-no-sudo
+keys S
+wait cannot open
+shot 02-loop
+keys c
+wait ExecStart
+shot 03-file
+keys -
+keys <cr>
+wait restart counter
+shot 04-log
+
+# The loop is ended, and the list says so.
+keys -
+keys a
+shot 05-act
+keys j
+shot 06-stop
+keys <cr>
+wait Done
+shot 07-stopped
+keys -
+gone ×20,168
+shot 08-after
+
+# The other tab: what went wrong since the machine started, each thing once.
+keys ggklj
+wait Permission denied
+shot 09-journal
+keys <cr>
+wait SYSLOG_IDENTIFIER
+shot 10-entry

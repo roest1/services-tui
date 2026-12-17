@@ -1,0 +1,32 @@
+ingest.service
+   leave it as it is    │activating (auto-restart) for 4s
+ [ stop ]               │
+   restart              │$ sudo systemctl stop ingest.service
+   disable              │Stops it now. If it is enabled, it starts again at the next boot.
+   see its log          │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ enter does what the row says · < collapse · - back · ctrl-c quit

@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # fmt and clippy are gates: a warning nobody fails on is a warning nobody reads.
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Toolchain
+        run: rustup component add rustfmt clippy
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+
+      # Every scene, on the machine shots/bin makes up. Fails when what the
+      # screen says differs from shots/golden.
+      - name: Scenes
+        run: |
+          rev=$(grep -oP 'roest1/tui-core\?branch=[^#]+#\K[0-9a-f]+' Cargo.lock)
+          git clone -q https://github.com/roest1/tui-core "$RUNNER_TEMP/tui-core"
+          git -C "$RUNNER_TEMP/tui-core" checkout -q "$rev"
+          shots/check "$RUNNER_TEMP/tui-core"
+
+      - name: No absolute home paths
+        run: |
+          if git grep -nIE '(/home/|/Users/)[A-Za-z][A-Za-z0-9._-]*' -- . ':!.github/workflows/ci.yml'; then
+            echo "Use \$HOME or ~ instead of an absolute home path."; exit 1
+          fi
+
+  # The one required check. A skipped job counts as passing, so this runs always.
+  ci-ok:
+    name: ci ok
+    if: always()
+    needs: [rust]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          [ "${{ needs.rust.result }}" = success ] || { echo "rust: ${{ needs.rust.result }}"; exit 1; }

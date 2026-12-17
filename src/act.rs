@@ -1,0 +1,349 @@
+//! What can be done to a unit: each choice with the command it runs and what
+//! that does, and what came of it.
+//!
+//! Nothing runs until a row is picked, and the row it opens on does nothing.
+
+use crate::cmd::{Cmd, Job, Manager, Output};
+use crate::draw::{colour, now, span, wrapped, BOLD, DIM, GRN, OFF, RED, YEL};
+use crate::log::Log;
+use crate::sudo::Sudo;
+use crate::units::{props_of, unix};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    DaemonReload,
+    Restart,
+    Reload,
+    Stop,
+    Start,
+    ResetFailed,
+    Enable,
+    Disable,
+}
+
+impl Verb {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::DaemonReload => "daemon-reload",
+            Self::Restart => "restart",
+            Self::Reload => "reload",
+            Self::Stop => "stop",
+            Self::Start => "start",
+            Self::ResetFailed => "reset-failed",
+            Self::Enable => "enable",
+            Self::Disable => "disable",
+        }
+    }
+
+    fn does(self) -> &'static str {
+        match self {
+            Self::DaemonReload => "systemd reads every unit file again. Nothing is restarted.",
+            Self::Restart => "Stops it and starts it again. What was connected to it is cut off.",
+            Self::Reload => "It reads its own settings again and keeps running.",
+            Self::Stop => "Stops it now. If it is enabled, it starts again at the next boot.",
+            Self::Start => {
+                "Starts it now. It does not start at the next boot unless it is enabled."
+            }
+            Self::ResetFailed => "Forgets that it failed, and how often it tried. Starts nothing.",
+            Self::Enable => "Starts it at every boot. It is not started now.",
+            Self::Disable => "It no longer starts at boot. If it is running, it keeps running.",
+        }
+    }
+}
+
+/// What makes sense for a unit in this state, the likeliest first.
+pub fn verbs(p: &HashMap<String, String>) -> Vec<Verb> {
+    let get = |k: &str| p.get(k).map_or("", String::as_str);
+    let mut out = Vec::new();
+    if get("NeedDaemonReload") == "yes" {
+        out.push(Verb::DaemonReload);
+    }
+    match get("ActiveState") {
+        "active" | "reloading" => {
+            out.push(Verb::Restart);
+            if get("CanReload") == "yes" {
+                out.push(Verb::Reload);
+            }
+            out.push(Verb::Stop);
+        }
+        "activating" | "deactivating" => out.extend([Verb::Stop, Verb::Restart]),
+        "failed" => out.extend([Verb::Start, Verb::ResetFailed]),
+        _ => out.push(Verb::Start),
+    }
+    match get("UnitFileState") {
+        "enabled" | "enabled-runtime" => out.push(Verb::Disable),
+        "disabled" | "linked" => out.push(Verb::Enable),
+        _ => {}
+    }
+    out
+}
+
+/// What an ssh connection comes in through.
+fn carries_ssh(name: &str) -> bool {
+    let name = name.split('.').next().unwrap_or(name);
+    let name = name.split('@').next().unwrap_or(name);
+    [
+        "sshd",
+        "NetworkManager",
+        "systemd-networkd",
+        "firewalld",
+        "nftables",
+        "tailscaled",
+        "systemd-logind",
+        "dbus-broker",
+    ]
+    .contains(&name)
+}
+
+pub struct Act {
+    manager: Manager,
+    name: String,
+    sudo: Sudo,
+    /// The choice to open on, if a key named one.
+    wanted: Option<Verb>,
+    state: HashMap<String, String>,
+    look: Option<Job<HashMap<String, String>>>,
+    looked: Instant,
+    running: Option<(Cmd, Job<Output>)>,
+    last: Option<(Cmd, Output)>,
+}
+
+impl Act {
+    pub fn new(manager: Manager, name: &str, wanted: Option<Verb>, sudo: &Sudo) -> Self {
+        Self {
+            manager,
+            name: name.into(),
+            sudo: sudo.clone(),
+            wanted,
+            state: look(manager, name),
+            look: None,
+            looked: Instant::now(),
+            running: None,
+            last: None,
+        }
+    }
+
+    fn cmd(&self, verb: Verb) -> Cmd {
+        let root = self.manager == Manager::System && unsafe { libc::geteuid() } != 0;
+        match verb {
+            Verb::DaemonReload => Cmd::systemctl(self.manager, [verb.word()]),
+            _ => Cmd::systemctl(self.manager, [verb.word(), &self.name]),
+        }
+        .sudo(root)
+    }
+
+    fn missing(&self) -> bool {
+        self.state.get("LoadState").is_none_or(|s| s == "not-found")
+    }
+
+    fn choices(&self) -> Vec<Verb> {
+        if self.missing() || self.running.is_some() {
+            return Vec::new();
+        }
+        verbs(&self.state)
+    }
+
+    fn run(&mut self, verb: Verb) -> Flow {
+        let cmd = self.cmd(verb);
+        self.wanted = None;
+        self.last = None;
+        // Out of sudo mode sudo may ask, and only the real terminal can answer.
+        if cmd.sudo && !self.sudo.on() {
+            self.looked = Instant::now() - Duration::from_secs(60);
+            return Flow::Detach(cmd.typed());
+        }
+        let job = cmd.clone();
+        self.running = Some((cmd, Job::new(move || job.run())));
+        Flow::Retarget
+    }
+}
+
+fn look(manager: Manager, name: &str) -> HashMap<String, String> {
+    let props = "LoadState,ActiveState,SubState,UnitFileState,CanReload,NeedDaemonReload,StateChangeTimestamp,Result,ExecMainStatus";
+    let args = ["show", "--timestamp=unix", "-p", props, "--", name];
+    props_of(&Cmd::systemctl(manager, args).run().stdout)
+}
+
+impl Screen for Act {
+    fn title(&self) -> String {
+        self.name.clone()
+    }
+
+    fn rows(&mut self) -> Vec<Row> {
+        let back = if self.last.is_some() {
+            "back"
+        } else {
+            "leave it as it is"
+        };
+        let mut out = vec![Row::leaf(back)];
+        out.extend(self.choices().iter().map(|v| Row::leaf(v.word())));
+        out.push(Row::leaf("see its log"));
+        out
+    }
+
+    fn initial_sel(&self) -> usize {
+        let at = |w| self.choices().iter().position(|v| *v == w);
+        // One that is not running has nothing to restart, and is started.
+        let wanted = self.wanted.and_then(|w| at(w).or_else(|| at(Verb::Start)));
+        wanted.map_or(0, |i| i + 1)
+    }
+
+    fn footer(&self) -> String {
+        "enter does what the row says".into()
+    }
+
+    fn pane(&mut self, sel: usize, cols: u16, _: u16) -> Pane {
+        let cells = (cols as usize).saturating_sub(2);
+        let get = |k: &str| self.state.get(k).map_or("", String::as_str);
+        let mut out = Vec::new();
+        if self.missing() {
+            out.push("systemd does not know this unit any more.".into());
+        } else {
+            let state = format!("{} ({})", get("ActiveState"), get("SubState"));
+            let c = match get("ActiveState") {
+                "failed" => RED,
+                "active" => GRN,
+                _ => YEL,
+            };
+            let since = unix(get("StateChangeTimestamp"))
+                .map(|t| format!("{DIM} for {}{OFF}", span(now() - t)))
+                .unwrap_or_default();
+            out.push(format!("{}{since}", colour(c, &state)));
+        }
+        out.push(String::new());
+        if let Some((cmd, _)) = &self.running {
+            out.push(format!("$ {}", cmd.shown()));
+            out.push(format!("{DIM}running\u{2026}{OFF}"));
+        } else if let Some((cmd, o)) = &self.last {
+            out.push(format!("$ {}", cmd.shown()));
+            out.push(match o.ok {
+                true => colour(GRN, "Done."),
+                false => colour(RED, "It did not work."),
+            });
+            let said = o.stderr.lines().flat_map(|l| wrapped(l, cells));
+            out.extend(said);
+            if let Some(w) = crate::unitlist::why(&self.state).filter(|_| !o.ok) {
+                out.extend(wrapped(&w, cells).iter().map(|l| colour(YEL, l)));
+            }
+            out.push(String::new());
+        }
+        if let Some(verb) = sel
+            .checked_sub(1)
+            .and_then(|i| self.choices().get(i).copied())
+        {
+            let cmd = self.cmd(verb);
+            out.push(format!("{BOLD}$ {}{OFF}", cmd.shown()));
+            out.extend(wrapped(verb.does(), cells));
+            let cuts = matches!(verb, Verb::Stop | Verb::Restart) && carries_ssh(&self.name);
+            if cuts && std::env::var_os("SSH_CONNECTION").is_some() {
+                out.push(String::new());
+                let why = "You are here over ssh, and this can cut you off.";
+                out.extend(wrapped(why, cells).iter().map(|l| colour(YEL, l)));
+            }
+            if cmd.sudo && !self.sudo.on() {
+                out.push(String::new());
+                out.push(format!("{DIM}sudo may ask for your password.{OFF}"));
+            }
+        }
+        Pane {
+            image: None,
+            lines: out,
+        }
+    }
+
+    fn on_action(&mut self, action: Action, sel: usize) -> Flow {
+        if action != Action::Activate {
+            return Flow::Continue;
+        }
+        let choices = self.choices();
+        match sel {
+            0 => Flow::Pop,
+            n if n <= choices.len() => self.run(choices[n - 1]),
+            _ => Flow::Push(Box::new(Log::of_unit(
+                Some(self.manager),
+                &self.name,
+                self.sudo.clone(),
+            ))),
+        }
+    }
+
+    fn tick(&mut self) -> Tick {
+        if let Some((cmd, job)) = &self.running {
+            if let Some(o) = job.take() {
+                self.last = Some((cmd.clone(), o.unwrap_or_default()));
+                self.running = None;
+                // One asked for before this ended would answer with how it was.
+                self.look = None;
+                self.looked = Instant::now();
+                self.state = look(self.manager, &self.name);
+                return Tick::Retarget;
+            }
+        }
+        match &self.look {
+            Some(job) => {
+                if let Some(new) = job.take() {
+                    self.look = None;
+                    self.looked = Instant::now();
+                    let new = new.unwrap_or_default();
+                    if new != self.state {
+                        let before = self.choices();
+                        self.state = new;
+                        // With other rows, the one under the cursor is not the
+                        // one that was chosen.
+                        return match self.choices() == before {
+                            true => Tick::Changed,
+                            false => Tick::Retarget,
+                        };
+                    }
+                }
+            }
+            None if self.looked.elapsed() > Duration::from_secs(1) => {
+                let (m, n) = (self.manager, self.name.clone());
+                self.look = Some(Job::new(move || look(m, &n)));
+            }
+            None => {}
+        }
+        let soon = self.running.is_some() || self.look.is_some();
+        Tick::Wake(Duration::from_millis(if soon { 60 } else { 600 }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        let own = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+        pairs.iter().map(own).collect()
+    }
+
+    #[test]
+    fn only_what_fits_the_state_is_offered() {
+        use Verb::*;
+        let p = [("ActiveState", "active"), ("UnitFileState", "enabled")];
+        assert_eq!(verbs(&of(&p)), [Restart, Stop, Disable]);
+        let p = [
+            ("ActiveState", "failed"),
+            ("UnitFileState", "static"),
+            ("NeedDaemonReload", "yes"),
+        ];
+        assert_eq!(verbs(&of(&p)), [DaemonReload, Start, ResetFailed]);
+        // Caught between two tries: stopping it is what ends the loop.
+        assert_eq!(verbs(&of(&[("ActiveState", "activating")]))[0], Stop);
+    }
+
+    #[test]
+    fn what_ssh_comes_in_through() {
+        for n in [
+            "sshd.service",
+            "sshd@3-10.0.0.1.service",
+            "NetworkManager.service",
+        ] {
+            assert!(carries_ssh(n), "{n}");
+        }
+        assert!(!carries_ssh("web.service"));
+    }
+}

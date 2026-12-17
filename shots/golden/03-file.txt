@@ -1,0 +1,32 @@
+ingest.service
+ [ # /etc/systemd/system/ingest.service ]
+   [Unit]
+   Description=Reads the sensors
+   After=network-online.target
+   # Keep trying for as long as it takes.
+   StartLimitIntervalSec=0
+
+   [Service]
+   ExecStart=/opt/ingest/bin/ingest --config /etc/ingest.toml
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ $ systemctl cat ingest.service
+ / find · y copy the command · - back · ctrl-c quit

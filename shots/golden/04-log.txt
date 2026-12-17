@@ -1,0 +1,32 @@
+ingest.service  sudo
+   o lines           each │   11:59:04 cannot open /etc/ingest.toml: Permission denied
+   p priority         all │   11:59:05 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+   b boot        this one │   11:59:06 ingest.service: Scheduled restart job, restart counter is at 20160.
+   t since      its start │   11:59:10 cannot open /etc/ingest.toml: Permission denied
+   u unit  ingest.service │   11:59:11 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+   s grep               – │   11:59:12 ingest.service: Scheduled restart job, restart counter is at 20161.
+   m from      everything │   11:59:16 cannot open /etc/ingest.toml: Permission denied
+   f follow            on │   11:59:17 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                          │   11:59:18 ingest.service: Scheduled restart job, restart counter is at 20162.
+                          │   11:59:22 cannot open /etc/ingest.toml: Permission denied
+                          │   11:59:23 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                          │   11:59:24 ingest.service: Scheduled restart job, restart counter is at 20163.
+                          │   11:59:28 cannot open /etc/ingest.toml: Permission denied
+                          │   11:59:29 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                          │   11:59:30 ingest.service: Scheduled restart job, restart counter is at 20164.
+                          │   11:59:34 cannot open /etc/ingest.toml: Permission denied
+                          │   11:59:35 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                          │   11:59:36 ingest.service: Scheduled restart job, restart counter is at 20165.
+                          │   11:59:40 cannot open /etc/ingest.toml: Permission denied
+                          │   11:59:41 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                          │   11:59:42 ingest.service: Scheduled restart job, restart counter is at 20166.
+                          │   11:59:46 cannot open /etc/ingest.toml: Permission denied
+                          │   11:59:47 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                          │   11:59:48 ingest.service: Scheduled restart job, restart counter is at 20167.
+                          │   11:59:52 cannot open /etc/ingest.toml: Permission denied
+                          │   11:59:53 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                          │ [ 11:59:54 ingest.service: Scheduled restart job, restart counter is at 20168. ]
+                          │
+ $ sudo journalctl -u ingest.service -b -f
+ enter whole line · o count repeats · p priority · b boot · t since · h all filters · / find
+ l this unit's log · a act on it · y copy the command · S sudo · < collapse · - back · ctrl-c quit

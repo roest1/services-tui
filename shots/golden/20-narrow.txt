@@ -1,0 +1,24 @@
+ lighthouse  [ systemctl ]  journalctl
+────────────────────────────────────────────────────────────────────────
+   ▾ failing                                                          2
+   [ ✗ backup ]                                                     12h
+     ✗ ingest                                                   ×20,168
+
+   ▾ yours                                                            1
+     ● chart                                                        12d
+
+   ▾ running                                                          6
+     ● NetworkManager
+     ● chronyd
+     ● crond
+     ● rsyslog
+     ● sshd
+     ● systemd-journald
+
+   ▾ not running                                                      2
+
+ l opens what is beside this
+ $ systemctl status backup
+ enter log · a act · r restart · c its file · y copy the command · / f…
+ t service · u system and user · S sudo
+ k at the top row reaches the tabs · ctrl-c quit

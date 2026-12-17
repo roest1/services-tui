@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# What a scene runs: `services`, on the machine the other programs here make up.
+SERVICES_HOST=lighthouse SSH_CONNECTION=1 exec services "$@"

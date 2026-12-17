@@ -1,0 +1,24 @@
+ lighthouse  [ systemctl ]  journalctl
+────────────────────────────────────────────────────────────────────────
+   ▾ yours                                                            1
+   [ ● backup.timer ]                                            in 12h
+
+   ▾ running                                                          1
+     ● dnf-makecache.timer                                       in 25m
+
+
+
+
+
+
+
+
+
+
+
+
+ l opens what is beside this
+ $ systemctl status backup.timer
+ enter log · a act · r restart · c its file · y copy the command · / f…
+ t timer · u system and user · S sudo
+ k at the top row reaches the tabs · ctrl-c quit

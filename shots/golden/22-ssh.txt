@@ -1,0 +1,24 @@
+sshd.service
+ active (running) for 12d
+
+ $ sudo systemctl restart sshd.service
+ Stops it and starts it again. What was connected to it is cut off.
+
+ You are here over ssh, and this can cut you off.
+
+ sudo may ask for your password.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ j/k scroll · ctrl-d/u page · h back to the list · line 1 of 0 · - bac…

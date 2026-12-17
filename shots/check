@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Plays every scene and compares what came out with shots/golden.
+#
+#   shots/check [--update] [TUI_CORE_DIR]
+#
+# shots/golden holds each shot as text, so a change to what the screen says is a
+# diff in the pull request, and CI fails on one nobody committed. `--update`
+# rewrites shots/golden from this run: read the diff before committing it.
+#
+# TUI_CORE_DIR is a checkout of roest1/tui-core, which owns the runner;
+# ../tui-core unless given. CI checks out the commit Cargo.lock pins.
+set -euo pipefail
+
+update=
+[ "${1:-}" != --update ] || { update=1; shift; }
+app=$(cd "$(dirname "$0")/.." && pwd)
+core=${1:-$app/../tui-core}
+[ -x "$core/shots/run" ] || { echo "no tui-core at $core: pass its path" >&2; exit 2; }
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+SHOTS_HTML_ONLY=1 "$core/shots/run" "$app" "$out" >/dev/null
+rm -f "$out"/*.html "$out"/*.calls
+
+golden=$app/shots/golden
+if [ -n "$update" ]; then
+	rm -rf "$golden"
+	mkdir "$golden"
+	cp "$out"/*.txt "$golden"/
+	echo "shots/golden rewritten: read 'git diff shots/golden' before committing it"
+elif ! diff -ru "$golden" "$out"; then
+	echo >&2
+	echo "The screens no longer match shots/golden. If every line above is meant," >&2
+	echo "run shots/check --update and commit the result." >&2
+	exit 1
+fi

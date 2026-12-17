@@ -1,0 +1,23 @@
+[package]
+name = "services"
+description = "systemctl and journalctl as one terminal UI: what is failing, its log, and what to do about it."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/roest1/services-tui"
+
+[lib]
+name = "services"
+path = "src/lib.rs"
+
+[[bin]]
+name = "services"
+path = "src/main.rs"
+
+[dependencies]
+# The same spec as every other tui-core user, so they resolve to one copy.
+tui-core = { git = "https://github.com/roest1/tui-core", branch = "main" }
+libc = "0.2"
+serde_json = "1"
+base64 = "0.23"

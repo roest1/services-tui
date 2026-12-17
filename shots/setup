@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The unit files a person put on the machine shots/bin makes up.
+set -euo pipefail
+mkdir -p "$HOME/units"
+touch "$HOME"/units/{backup.service,backup.timer,chart.service,ingest.service}

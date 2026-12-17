@@ -1,0 +1,32 @@
+ingest
+ [ 120 times, from Jan 07 11:47:58 to Jan 07 11:59:52. This is the last one. ]
+
+   cannot open /etc/ingest.toml: Permission denied
+
+   PRIORITY=3
+   SYSLOG_IDENTIFIER=ingest
+   _PID=4008
+   _SYSTEMD_UNIT=ingest.service
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ $ sudo journalctl -n 1 -q --all -o json --cursor=c8-3
+ / find · y copy the command · - back · ctrl-c quit

@@ -1,0 +1,15 @@
+# One column at a time, and the note that ssh comes in through this one.
+size 72 24
+run services-world
+wait ingest
+shot 20-narrow
+keys t
+wait dnf-makecache
+shot 21-timers
+keys ttt
+wait sshd
+keys /sshd<cr>
+keys r
+wait leave it
+keys l
+shot 22-ssh

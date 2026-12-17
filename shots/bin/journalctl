@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The log of the machine `systemctl` here makes up. Closed to a user who is not
+# root, as on a server.
+set -euo pipefail
+
+now=${SHOTS_NOW:?}
+[ -n "${AS_ROOT:-}" ] || { [[ $* == *-q* ]] || echo "No journal files were opened" >&2; exit 1; }
+
+line() { # SECONDS_AGO PRIORITY IDENT UNIT MESSAGE
+	[[ -z $unit || $unit == "$4" ]] || return 0
+	[ "$2" -le "$least" ] || return 0
+	printf '{"__REALTIME_TIMESTAMP":"%s000000","__CURSOR":"c%s-%s","PRIORITY":"%s","SYSLOG_IDENTIFIER":"%s","_SYSTEMD_UNIT":"%s","_PID":"%s","MESSAGE":"%s"}\n' \
+		$((now - $1)) "$1" "$2" "$2" "$3" "$4" $((4000 + $1 % 977)) "$5"
+}
+
+unit= least=7 follow= cursor=
+while [ $# -gt 0 ]; do
+	case $1 in
+	-u) unit=$2; shift ;;
+	-p) [ "$2" != err ] || least=3; [ "$2" != warning ] || least=4; shift ;;
+	-f) follow=1 ;;
+	--cursor=*) cursor=${1#*=} ;;
+	esac
+	shift
+done
+
+all() {
+	line 43201 6 systemd backup.service "Starting Nightly backup..."
+	line 43200 3 systemd backup.service "backup.service: Unable to locate executable '/opt/backup.sh': No such file or directory"
+	line 43200 4 systemd backup.service "backup.service: Failed with result 'exit-code'."
+	line 43200 3 systemd backup.service "Failed to start Nightly backup."
+	line 9000 4 chart chart.service "font 'Inter' not found, using the default"
+	line 7300 3 sshd sshd.service "error: kex_exchange_identification: Connection closed by remote host"
+	line 5200 3 sshd sshd.service "error: kex_exchange_identification: Connection closed by remote host"
+	local i
+	for ((i = 120; i > 0; i--)); do
+		line $((i * 6 + 2)) 3 ingest ingest.service "cannot open /etc/ingest.toml: Permission denied"
+		line $((i * 6 + 1)) 4 systemd ingest.service "ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED"
+		line $((i * 6)) 6 systemd ingest.service "ingest.service: Scheduled restart job, restart counter is at $((20169 - i))."
+	done
+}
+
+if [ -n "$cursor" ]; then
+	all | grep -F "\"$cursor\""
+	exit
+fi
+all
+# Until whoever reads this is gone.
+[ -z "$follow" ] || exec sleep 600

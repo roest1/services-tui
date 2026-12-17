@@ -1,0 +1,32 @@
+ lighthouse  sudo  [ systemctl ]  journalctl
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ▾ failing           2 │ingest.service
+     ✗ backup        12h │Reads the sensors
+   [ ✗ ingest ]  ×20,168 │
+                         │activating (auto-restart) for 4s, since 11:59:56
+   ▾ yours             1 │It keeps ending and being started again: 20,168 times so far.
+     ● chart         12d │Its program ended with an error, status 3.
+                         │
+   ▾ running           6 │at boot  yes, enabled
+     ● NetworkManager    │file     /etc/systemd/system/ingest.service
+     ● chronyd           │
+     ● crond             │11:59:24 ingest.service: Scheduled restart job, restart counter is at 20163.
+     ● rsyslog           │11:59:28 cannot open /etc/ingest.toml: Permission denied
+     ● sshd              │11:59:29 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+     ● systemd-journald  │11:59:30 ingest.service: Scheduled restart job, restart counter is at 20164.
+                         │11:59:34 cannot open /etc/ingest.toml: Permission denied
+   ▾ not running       2 │11:59:35 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+     ○ debug-shell       │11:59:36 ingest.service: Scheduled restart job, restart counter is at 20165.
+     ○ kdump             │11:59:40 cannot open /etc/ingest.toml: Permission denied
+                         │11:59:41 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                         │11:59:42 ingest.service: Scheduled restart job, restart counter is at 20166.
+                         │11:59:46 cannot open /etc/ingest.toml: Permission denied
+                         │11:59:47 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                         │11:59:48 ingest.service: Scheduled restart job, restart counter is at 20167.
+                         │11:59:52 cannot open /etc/ingest.toml: Permission denied
+                         │11:59:53 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                         │11:59:54 ingest.service: Scheduled restart job, restart counter is at 20168.
+ $ systemctl status ingest
+ enter log · a act · r restart · c its file · y copy the command · / find
+ t service · u system and user · S sudo
+ k at the top row reaches the tabs · < collapse · ctrl-c quit

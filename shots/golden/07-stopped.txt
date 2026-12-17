@@ -1,0 +1,32 @@
+ingest.service
+ [ back ]               │inactive (dead) for 1s
+   start                │
+   disable              │$ sudo systemctl stop ingest.service
+   see its log          │Done.
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ enter does what the row says · < collapse · - back · ctrl-c quit

@@ -1,0 +1,67 @@
+# services-tui
+
+`services`: `systemctl` and `journalctl` as one terminal UI. What is failing on this Linux machine, its log, and what to do about it.
+
+![services on a made-up server: a service that keeps restarting, with its state, the reason and its log](docs/media/app.png)
+
+- **What is failing comes first, then what you put there.** Services whose files are yours are listed apart from the distribution's, which are nearly all of them.
+- **A crash loop counts as failing.** systemd calls a service it keeps restarting "activating", so `systemctl --failed` leaves it out.
+- **The log tab counts repeats.** The same error 20,000 times is one line with a number, so the other three errors can be seen.
+- **The line at the bottom is the command you would type** for what is on the screen. `y` copies it.
+- **Nothing starts or stops without showing its command first,** and only what fits the unit's state is offered.
+
+![The log tab: every error since the machine started, each one once, with how often it was said](docs/media/journal.png)
+
+![Before stopping a service: the command, and what it does](docs/media/act.png)
+
+## Sudo mode
+
+`S` runs what needs root through `sudo`. `services` itself never runs as root. On many servers the system's log is closed without this, and the screen says so.
+
+It needs sudo to work without a password (`sudo -n true`). Where it asks for one:
+
+- Starting and stopping still works: sudo asks in the terminal, each time.
+- For logs, join the group that may read them: `sudo usermod -aG systemd-journal "$USER"`, then log in again.
+
+The list of units is never read with sudo, and a log is one `sudo` call for as long as it is open. Resting the cursor on a unit in sudo mode is one more.
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| `enter` | a unit's log; on a log line, all of it |
+| `a`, `r` | act on a unit; the same, with restart chosen |
+| `c` | its file, and every file that changes it |
+| `t`, `u` | services, timers, sockets or all; system, user or both |
+| `o` | in a log: each line, or repeats counted |
+| `p` `b` `t` `u` `s` `m` `f` | in a log: priority, boot, since, unit, grep, from, follow |
+| `S`, `y` | sudo mode, copy the command |
+| `hjkl`, `gg`, `G`, `/`, `-` | move, ends, find, back |
+
+`services UNIT` opens that unit's log. `services --sudo` starts in sudo mode.
+
+## Install
+
+Needs systemd 252 or later (RHEL 9) and a Rust toolchain.
+
+```bash
+cargo install --locked --git https://github.com/roest1/services-tui
+```
+
+## What it cannot say
+
+- **A log tab that counts looks at the last 50,000 lines,** and at 5,000 when it shows each.
+- **The same message with other numbers in it is the same message.** The last one is the one shown.
+- **Units on another machine:** run it there, over ssh.
+
+## Others
+
+[systemctl-tui](https://github.com/rgwood/systemctl-tui) and [isd](https://github.com/kainctl/isd) do more: editing unit files, remote hosts, settings. [lazyjournal](https://github.com/Lifailon/lazyjournal) reads far more kinds of log. Offering only what fits a unit's state is [sysz](https://github.com/joehillen/sysz)'s idea.
+
+## Develop
+
+`cargo test` runs the tests, and `AGENTS.md` has what not to undo. `shots/check` plays every screen on a made-up server and compares the text with `shots/golden`; CI runs it. It needs a checkout of [roest1/tui-core](https://github.com/roest1/tui-core) at the commit in `Cargo.lock`, beside this one or given as an argument. When a change to a screen is meant, `shots/check --update` rewrites the stored text for you to read as a diff.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

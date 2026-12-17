@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# A server nobody owns. It answers what src/ asks of systemctl, and says so if
+# it is asked anything else. `stop` and `start` change one file in HOME.
+set -euo pipefail
+
+now=${SHOTS_NOW:?}
+user=
+[ "${1:-}" != --user ] || { user=1; shift; }
+asked=$*
+verb=$1
+shift
+stopped=$HOME/ingest-stopped
+
+unit() { # NAME ACTIVE SUB DESCRIPTION
+	printf '%s{"unit":"%s","load":"loaded","active":"%s","sub":"%s","description":"%s"}' "$sep" "$@"
+	sep=,
+}
+file() { # NAME STATE
+	printf '%s{"unit_file":"%s","state":"%s","preset":null}' "$sep" "$@"
+	sep=,
+}
+ago() { echo "@$((now - $1))"; }
+
+# show NAME: every property, whichever were asked for.
+show() {
+	local name=$1 active=active sub=running result=success since=1036800 restarts=0 pid=1200
+	local memory=48000000 state=enabled path=/etc/systemd/system/$1 description= status=0 reload=no extra=
+	case $name in
+	ingest.service)
+		description="Reads the sensors" active=activating sub=auto-restart result=exit-code status=3
+		since=4 restarts=20168 pid=0 memory='[not set]'
+		[ ! -e "$stopped" ] || { active=inactive sub=dead result=success status=0 since=1 restarts=0; } ;;
+	backup.service)
+		description="Nightly backup" active=failed sub=failed result=exit-code status=203 since=43200
+		pid=0 memory='[not set]' state=static extra='TriggeredBy=backup.timer' ;;
+	backup.timer)
+		description="Nightly backup" sub=waiting pid=0 memory='[not set]' extra='Triggers=backup.service' ;;
+	chart.service) description="Draws the charts" memory=212000000 reload=yes
+		extra='NeedDaemonReload=yes' ;;
+	sshd.service) description="OpenSSH server daemon" path=/usr/lib/systemd/system/$name reload=yes ;;
+	*) path=/usr/lib/systemd/system/$name ;;
+	esac
+	local tasks=4
+	[ "$pid" != 0 ] || tasks='[not set]'
+	cat <<-END
+		Id=$name
+		Description=$description
+		LoadState=loaded
+		ActiveState=$active
+		SubState=$sub
+		Result=$result
+		ExecMainStatus=$status
+		MainPID=$pid
+		MemoryCurrent=$memory
+		TasksCurrent=$tasks
+		NRestarts=$restarts
+		StateChangeTimestamp=$(ago "$since")
+		FragmentPath=$path
+		UnitFileState=$state
+		CanReload=$reload
+		$extra
+	END
+}
+
+case "$user$verb $*" in
+"1"*) echo "Failed to connect to the user's bus" >&2 && exit 1 ;;
+"list-units"*)
+	sep=
+	printf '['
+	if [[ $* == *type=timer* ]]; then
+		unit backup.timer active waiting "Nightly backup"
+		unit dnf-makecache.timer active waiting "dnf makecache"
+	else
+		unit backup.service failed failed "Nightly backup"
+		unit chart.service active running "Draws the charts"
+		unit chronyd.service active running "NTP client/server"
+		unit crond.service active running "Command Scheduler"
+		if [ -e "$stopped" ]; then
+			unit ingest.service inactive dead "Reads the sensors"
+		else
+			unit ingest.service activating auto-restart "Reads the sensors"
+		fi
+		unit NetworkManager.service active running "Network Manager"
+		unit rsyslog.service active running "System Logging Service"
+		unit sshd.service active running "OpenSSH server daemon"
+		unit systemd-journald.service active running "Journal Service"
+		unit kdump.service inactive dead "Crash recovery kernel arming"
+	fi
+	echo ']' ;;
+"list-unit-files"*)
+	sep=
+	printf '['
+	if [[ $* != *type=timer* ]]; then
+		file chart.service enabled
+		file debug-shell.service disabled
+		file getty@.service enabled
+	fi
+	echo ']' ;;
+"list-timers"*)
+	echo "[{\"next\":$((now + 43200))000000,\"last\":$((now - 43200))000000,\"unit\":\"backup.timer\"}," \
+		"{\"next\":$((now + 1500))000000,\"last\":0,\"unit\":\"dnf-makecache.timer\"}]" ;;
+"show -p UnitPath"*) echo "$HOME/units /usr/lib/systemd/system" ;;
+"show "*)
+	while [ "$1" != -- ]; do shift; done
+	shift
+	for name; do
+		show "$name"
+		echo
+	done ;;
+"cat ingest.service")
+	cat <<-END
+		# /etc/systemd/system/ingest.service
+		[Unit]
+		Description=Reads the sensors
+		After=network-online.target
+		# Keep trying for as long as it takes.
+		StartLimitIntervalSec=0
+
+		[Service]
+		ExecStart=/opt/ingest/bin/ingest --config /etc/ingest.toml
+		Restart=always
+		RestartSec=5
+
+		[Install]
+		WantedBy=multi-user.target
+	END
+	;;
+"stop ingest.service")
+	[ -n "${AS_ROOT:-}" ] || { echo "Access denied" >&2 && exit 4; }
+	touch "$stopped" ;;
+*) echo "systemctl $asked: not made up" | tee -a "${GH_MISSED:-/dev/null}" >&2 && exit 1 ;;
+esac
