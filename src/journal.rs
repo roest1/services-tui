@@ -293,6 +293,19 @@ impl Drop for Stream {
     }
 }
 
+/// `550e8400-e29b-41d4-a716-446655440000`, as a UUID is written, at the start
+/// of `s`. Its groups of four are too short to be told from a word by
+/// themselves.
+fn uuid(s: &[char]) -> bool {
+    const DASHES: [usize; 4] = [8, 13, 18, 23];
+    s.len() >= 36
+        && (0..36).all(|i| match DASHES.contains(&i) {
+            true => s[i] == '-',
+            false => s[i].is_ascii_hexdigit(),
+        })
+        && s.get(36).is_none_or(|c| !c.is_alphanumeric())
+}
+
 /// A message without what differs from one time to the next.
 pub fn shape(message: &str) -> String {
     let mut out = String::new();
@@ -316,13 +329,22 @@ pub fn shape(message: &str) -> String {
         }
         word.clear();
     };
-    for c in message.chars() {
+    let chars: Vec<char> = message.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if word.is_empty() && uuid(&chars[i..]) {
+            out.push('#');
+            i += 36;
+            continue;
+        }
         if c.is_alphanumeric() {
             word.push(c);
         } else {
             end(&mut word, &mut out);
             out.push(c);
         }
+        i += 1;
     }
     end(&mut word, &mut out);
     out
@@ -451,5 +473,15 @@ mod tests {
         assert_eq!(shape("id c0ba457358c6486f done"), "id # done");
         // A word that happens to be hex digits is a word.
         assert_eq!(shape("defaced facade"), "defaced facade");
+        let a = shape("session 550e8400-e29b-41d4-a716-446655440000 ended");
+        let b = shape("session 6fa459ea-ee8a-3ca4-894e-db77e160355e ended");
+        assert_eq!(
+            (a.as_str(), b.as_str()),
+            ("session # ended", "session # ended")
+        );
+        assert_eq!(
+            shape("x550e8400-e29b-41d4-a716-446655440000"),
+            "x#e#-e#b-#d#-a#-#"
+        );
     }
 }
