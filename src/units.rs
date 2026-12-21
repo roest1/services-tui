@@ -135,8 +135,15 @@ pub struct Snapshot {
 }
 
 /// Everything, from every manager in `managers`. `files` is the last answer, to
-/// be used again unless `afresh`.
-pub fn snapshot(managers: &[Manager], kind: Kind, mut files: Files, afresh: bool) -> Snapshot {
+/// be used again unless `afresh`. `looping` are units whose count of restarts
+/// is asked for, whatever their row says.
+pub fn snapshot(
+    managers: &[Manager],
+    kind: Kind,
+    mut files: Files,
+    afresh: bool,
+    looping: &HashSet<Key>,
+) -> Snapshot {
     let afresh = afresh || files.kind != Some(kind);
     if afresh {
         files.states.clear();
@@ -166,7 +173,7 @@ pub fn snapshot(managers: &[Manager], kind: Kind, mut files: Files, afresh: bool
             let o = Cmd::systemctl(m, ["list-timers", "--all", "-o", "json"]).run();
             with_timers(&mut units, &o.stdout);
         }
-        with_history(&mut units, m);
+        with_history(&mut units, m, looping);
         out.units.extend(units);
     }
     out.files = files;
@@ -287,12 +294,16 @@ pub fn with_timers(units: &mut [Unit], json: &str) {
     }
 }
 
-/// How long and how often, for the units whose row says so. Not for all of
-/// them: a machine's 230 services took systemd most of a second.
-fn with_history(units: &mut [Unit], manager: Manager) {
+/// How long and how often, for the units whose row says so, and those in
+/// `looping`. Not for all of them: a machine's 230 services took systemd most
+/// of a second.
+fn with_history(units: &mut [Unit], manager: Manager, looping: &HashSet<Key>) {
     let names: Vec<String> = units
         .iter()
-        .filter(|u| u.active != "inactive" && matches!(u.group(), Group::Failing | Group::Local))
+        .filter(|u| {
+            let shown = matches!(u.group(), Group::Failing | Group::Local);
+            u.active != "inactive" && (shown || looping.contains(&u.key()))
+        })
         .map(|u| u.name.clone())
         .collect();
     if names.is_empty() {

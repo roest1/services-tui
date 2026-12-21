@@ -220,10 +220,11 @@ impl UnitList {
 }
 
 /// Whether systemd keeps starting this one again, by the count it had the last
-/// time and when that last rose. A loop is up for a moment between two tries,
-/// and one that was stopped is over at once.
+/// time and when that last rose, or when it was last seen waiting to be started
+/// again. A loop is up for a moment between two tries, and one that was
+/// stopped is over at once.
 fn loops(u: &Unit, seen: &mut (u64, Option<Instant>)) -> bool {
-    if u.restarts > seen.0 {
+    if u.restarts > seen.0 || u.sub.starts_with("auto-restart") {
         seen.1 = Some(Instant::now());
     }
     seen.0 = u.restarts;
@@ -614,7 +615,15 @@ impl Screen for UnitList {
             }
             self.asked = Some(Instant::now());
             let (m, kind, files) = (self.managers.clone(), self.kind, self.files.clone());
-            self.job = Some(Job::new(move || snapshot(&m, kind, files, afresh)));
+            // Their count is asked for while they run, so a loop of a packaged
+            // service is seen the next time it rises and not only by chance.
+            let looping: HashSet<Key> = (self.restarts.iter())
+                .filter(|(_, seen)| seen.1.is_some_and(|t| t.elapsed() < LOOPS))
+                .map(|(k, _)| k.clone())
+                .collect();
+            self.job = Some(Job::new(move || {
+                snapshot(&m, kind, files, afresh, &looping)
+            }));
         }
         let watched = self.watched();
         if self.watch.tick(watched, stats::of_unit) | self.read() {
@@ -664,6 +673,13 @@ mod tests {
         assert!(!loops(&at("inactive", 0), &mut seen));
         // Started by hand after that, which is no restart.
         assert!(!loops(&at("active", 0), &mut seen));
+        // Caught waiting to be started again, with a count not asked for yet.
+        let waiting = Unit {
+            sub: "auto-restart".into(),
+            ..at("activating", 0)
+        };
+        assert!(loops(&waiting, &mut seen));
+        assert!(loops(&at("active", 0), &mut seen));
     }
 
     #[test]
