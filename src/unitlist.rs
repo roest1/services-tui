@@ -252,6 +252,8 @@ fn detail((manager, name): &Key, sudo: bool) -> Detail {
         "-u"
     };
     let n = TAIL.to_string();
+    // As root, `--user-unit` would match root's units and not yours.
+    let sudo = sudo && *manager == Manager::System;
     let log = Cmd::new([
         "journalctl",
         "-q",

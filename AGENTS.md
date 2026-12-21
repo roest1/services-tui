@@ -30,6 +30,8 @@ So is reaching another machine over ssh: run `services` there.
 - **JSON is asked for, never a table.** systemd 252 (RHEL 9) has it for every list used here.
 - **Only the one command that needs root goes through sudo.** Never ask for the whole program
   to be run as root.
+- **Your own logs are never read through sudo.** As root, `journalctl --user` is root's log and
+  `--user-unit` matches root's units, so yours came back empty.
 - **`sudo -n`, always, inside the screen.** A password prompt would be drawn over it and wait
   for keys it never gets. Without sudo mode a command goes to the real terminal (`Flow::Detach`).
 - **sudo is tried when `S` is pressed and not at the start:** a refusal is written to the

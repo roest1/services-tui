@@ -118,7 +118,14 @@ impl Filter {
         if self.live() {
             add(&["-f"]);
         }
-        Cmd::new(a).sudo(sudo)
+        // As root, `--user` is root's own log, and `--user-unit` matches root's
+        // units: yours are read as you.
+        let yours = self.from == From::User
+            || self
+                .unit
+                .as_ref()
+                .is_some_and(|u| u.0 == Some(Manager::User));
+        Cmd::new(a).sudo(sudo && !yours)
     }
 
     /// The same command, answering in a form a program reads.
@@ -377,11 +384,19 @@ mod tests {
             since: Some("1 hour ago"),
             ..Filter::of_unit(Some(Manager::User), "web")
         };
-        // Nothing to follow in a boot that is over.
+        // Nothing to follow in a boot that is over, and your own log is read
+        // as you.
         assert_eq!(
             f.cmd(true).shown(),
-            "sudo journalctl --user-unit web -b -1 -p err --since '1 hour ago'"
+            "journalctl --user-unit web -b -1 -p err --since '1 hour ago'"
         );
+        let system = Filter::of_unit(Some(Manager::System), "web").cmd(true);
+        assert_eq!(system.shown(), "sudo journalctl -u web -b -f");
+        let user = Filter {
+            from: From::User,
+            ..Filter::default()
+        };
+        assert!(!user.cmd(true).sudo);
         let typed = Filter::of_unit(None, "web").cmd(false).shown();
         assert_eq!(typed, "journalctl -u web --user-unit web -b -f");
     }
