@@ -191,6 +191,8 @@ impl Log {
                     From::Kernel => From::Everything,
                 }
             }
+            // A boot that is over says nothing more, so there is nothing to follow.
+            7 if self.filter.boot.is_some_and(|b| b != 0) => return Flow::Continue,
             7 => self.filter.follow = !self.filter.follow,
             _ => return Flow::Continue,
         }
@@ -291,13 +293,6 @@ impl Screen for Log {
         let mut out = self.notes();
         let today = day(now());
         if self.filter.counted {
-            self.shown = self
-                .counts
-                .sorted()
-                .into_iter()
-                .take(LINES)
-                .cloned()
-                .collect();
             let date = self.shown.iter().any(|t| day(t.last.seconds()) != today);
             out.extend(self.shown.iter().map(|t| {
                 let row = Row::leaf(self.line(&t.last, date));
@@ -420,7 +415,8 @@ impl Screen for Log {
             EACH
         };
         let opened = *self.opened.get_or_insert_with(Instant::now);
-        let due = self.waiting && self.drawn.unwrap_or(opened).elapsed() >= each;
+        // All there is has come: nothing more to wait for before it is drawn.
+        let due = self.waiting && (done || self.drawn.unwrap_or(opened).elapsed() >= each);
         let settles = !self.settled && opened.elapsed() >= EACH_COUNTED;
         if !(due || settles) {
             return match done && self.settled && !self.waiting {
@@ -439,7 +435,14 @@ impl Screen for Log {
             let key = self.at(self.sel).map(|(_, t)| t.map(|t| t.shape.clone()));
             let top = self.sel <= self.notes().len();
             let before = self.sel;
-            self.rows();
+            // Here and not in `rows`, which tui-core asks for again at once.
+            self.shown = self
+                .counts
+                .sorted()
+                .into_iter()
+                .take(LINES)
+                .cloned()
+                .collect();
             let lead = self.notes().len();
             let moved = key
                 .flatten()
