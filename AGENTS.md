@@ -52,7 +52,8 @@ So is reaching another machine over ssh: run `services` there.
 - **The action screen opens on the row that does nothing.**
 - **`podman` is run as you, never through sudo.** Your containers are the ones listed.
 - **A container systemd runs is acted on through its unit** (its `PODMAN_SYSTEMD_UNIT` label).
-  Stopped with `podman`, systemd would only start it again.
+  Stopped with `podman`, systemd would only start it again. Which systemd is asked of yours: one it
+  does not know is the system's, as a unit in `/etc` with `User=` is.
 - **A container `podman stop` ended did not fail,** whatever its exit code: a shell that ignores
   TERM is killed, 137. `StoppedByUser` is asked of `podman inspect`, only for those that ended
   with an error or that podman restarted: a loop that ended well when stopped would look like a

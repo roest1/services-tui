@@ -432,7 +432,7 @@ impl Screen for PodList {
         };
         match (action, &c.unit) {
             (Action::Activate, Some(unit)) => Flow::Push(Box::new(Log::of_unit(
-                Some(podman::manager()),
+                Some(c.manager()),
                 unit,
                 self.sudo.clone(),
             ))),
@@ -443,7 +443,7 @@ impl Screen for PodList {
                 Flow::Push(Box::new(Act::container(&c, verb, &self.sudo)))
             }
             (Action::Key('c'), Some(unit)) => {
-                let cmd = Cmd::systemctl(podman::manager(), ["cat", unit]);
+                let cmd = Cmd::systemctl(c.manager(), ["cat", unit]);
                 Flow::Push(Box::new(Text::unit_file(unit, cmd)))
             }
             _ => Flow::Continue,

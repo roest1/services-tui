@@ -6,7 +6,10 @@
 //! unit is what starts and stops it.
 
 use crate::cmd::{Cmd, Manager};
+use crate::units::props_of;
 use serde_json::Value;
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
@@ -42,6 +45,9 @@ pub struct Container {
     pub restarts: u64,
     /// The systemd unit that runs it.
     pub unit: Option<String>,
+    /// Its unit is the system's, though the container is yours: one that
+    /// `podman generate systemd` wrote, put in `/etc` with `User=`.
+    pub system_unit: bool,
     pub pod: String,
     pub ports: Vec<String>,
     /// `podman stop` ended it, so how it ended is no failure.
@@ -54,6 +60,14 @@ pub struct Container {
 impl Container {
     pub fn unhealthy(&self) -> bool {
         self.status.contains("(unhealthy)")
+    }
+
+    /// The systemd that runs its unit.
+    pub fn manager(&self) -> Manager {
+        match self.system_unit || unsafe { libc::geteuid() } == 0 {
+            true => Manager::System,
+            false => Manager::User,
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -198,6 +212,7 @@ pub fn snapshot() -> Snapshot {
     }
     let mut containers = containers(&o.stdout);
     with_inspect(&mut containers);
+    with_managers(&mut containers);
     Snapshot {
         containers,
         error: None,
@@ -222,12 +237,53 @@ pub fn one(id: &str) -> Result<Option<Container>, String> {
     Ok(Some(found))
 }
 
-/// The systemd that runs your containers' units: your own, unless you are root.
-pub fn manager() -> Manager {
-    match unsafe { libc::geteuid() } {
-        0 => Manager::System,
-        _ => Manager::User,
+/// Units your own systemd has answered for. One it does not know is asked
+/// again each time: it may be installed later, and there are few of them.
+static YOURS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Which systemd runs each one's unit: yours, unless it does not know the
+/// unit. Asked, because a system unit with `User=` runs a container that is
+/// yours, and `systemctl --user` would find nothing to start or stop.
+fn with_managers(all: &mut [Container]) {
+    if unsafe { libc::geteuid() } == 0 {
+        return;
     }
+    let mut yours = YOURS.lock().unwrap_or_else(|e| e.into_inner());
+    let asked: BTreeSet<String> = all
+        .iter()
+        .filter_map(|c| c.unit.clone())
+        .filter(|u| !yours.contains(u))
+        .collect();
+    if asked.is_empty() {
+        return;
+    }
+    let args = ["show", "-p", "Id,LoadState", "--"].map(String::from);
+    let o = Cmd::systemctl(Manager::User, args.into_iter().chain(asked)).run();
+    // No answer, as with no user bus, says nothing: each stays your own.
+    if !o.ok {
+        return;
+    }
+    let (known, unknown) = load_states(&o.stdout);
+    yours.extend(known);
+    for c in all.iter_mut() {
+        c.system_unit = c.unit.as_ref().is_some_and(|u| unknown.contains(u));
+    }
+}
+
+/// `systemctl show -p Id,LoadState` of several units: those systemd knows, and
+/// those it does not.
+fn load_states(show: &str) -> (Vec<String>, Vec<String>) {
+    let mut out = (Vec::new(), Vec::new());
+    for p in show.split("\n\n").map(props_of) {
+        let (Some(id), Some(load)) = (p.get("Id"), p.get("LoadState")) else {
+            continue;
+        };
+        match load.as_str() {
+            "not-found" => out.1.push(id.clone()),
+            _ => out.0.push(id.clone()),
+        }
+    }
+    out
 }
 
 /// Whether `podman` is on PATH, found as a shell would and without running it.
@@ -383,6 +439,21 @@ mod tests {
         assert_eq!(web.group(), Group::Running);
         assert_eq!(all[1].group(), Group::Failing);
         assert_eq!(all[1].since(), Some(1797847970));
+    }
+
+    #[test]
+    fn a_unit_your_systemd_does_not_know_is_the_systems() {
+        let show = "Id=web.service\nLoadState=loaded\n\nId=app.service\nLoadState=not-found\n";
+        let (known, unknown) = load_states(show);
+        assert_eq!(
+            (known, unknown),
+            (vec!["web.service".into()], vec!["app.service".into()])
+        );
+        let c = Container {
+            system_unit: true,
+            ..Container::default()
+        };
+        assert_eq!(c.manager(), Manager::System);
     }
 
     #[test]

@@ -160,7 +160,7 @@ impl Act {
     /// `podman` again would hold up the screen, and it is asked within a second.
     pub fn container(c: &Container, wanted: Option<Verb>, sudo: &Sudo) -> Self {
         if let Some(unit) = &c.unit {
-            return Self::new(podman::manager(), unit, wanted, sudo);
+            return Self::new(c.manager(), unit, wanted, sudo);
         }
         let state = State::Container(c.id.clone(), Some(Box::new(c.clone())));
         Self::of(&c.name, state, wanted, sudo)
