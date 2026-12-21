@@ -4,7 +4,9 @@
 [roest1/tui-core](https://github.com/roest1/tui-core). **This repo is public:** no real
 unit list or log goes in it, in a picture, a test or an issue.
 
-Podman and Kubernetes are out of scope: they would be programs of their own.
+Containers are planned: your own, beside your units, Podman first. Docker would need root or its
+group, so it comes later if at all. Kubernetes is out of scope: it would be a program of its own.
+So is reaching another machine over ssh: run `services` there.
 
 ## Layout
 
