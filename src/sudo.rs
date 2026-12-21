@@ -80,8 +80,9 @@ impl Default for Sudo {
 }
 
 /// Asked of `journalctl` and not worked out from the groups, because an access
-/// list on the journal's folder opens it too.
+/// list on the journal's folder opens it too. As JSON, which is never empty
+/// for a line: `-o cat` writes nothing for one without a message.
 fn can_read_system_log() -> bool {
-    let o = Cmd::new(["journalctl", "--system", "-n", "1", "-q", "-o", "cat"]).run();
+    let o = Cmd::new(["journalctl", "--system", "-n", "1", "-q", "-o", "json"]).run();
     o.ok && !o.stdout.is_empty()
 }
