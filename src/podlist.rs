@@ -44,6 +44,8 @@ pub struct PodList {
     lines: Vec<Line>,
     /// The id of what the cursor is on, and since when.
     on: Option<(String, Instant)>,
+    /// The group whose name the cursor is on, so a refresh leaves it there.
+    head: Option<Group>,
     sel: usize,
     /// Its log, with the state it was read in: another one is another answer.
     /// `Err` is what podman said instead.
@@ -65,6 +67,7 @@ impl PodList {
             closed: HashSet::new(),
             lines: Vec::new(),
             on: None,
+            head: None,
             sel: 0,
             detail: None,
             reading: None,
@@ -255,14 +258,23 @@ impl Screen for PodList {
             _ => false,
         };
         let first = |l: &Line| matches!(l, Line::Container(_));
+        let head = |l: &Line| self.head.is_some_and(|g| *l == Line::Head(g));
         match &self.on {
             Some(_) => self.lines.iter().position(is).unwrap_or(self.sel),
-            None => self.lines.iter().position(first).unwrap_or(0),
+            None => self
+                .lines
+                .iter()
+                .position(head)
+                .unwrap_or_else(|| self.lines.iter().position(first).unwrap_or(0)),
         }
     }
 
     fn focus(&mut self, sel: usize) {
         self.sel = sel;
+        self.head = match self.lines.get(sel) {
+            Some(Line::Head(g)) => Some(*g),
+            _ => None,
+        };
         let id = self.container(sel).map(|c| c.id.clone());
         if id != self.on.as_ref().map(|o| o.0.clone()) {
             self.copied = false;

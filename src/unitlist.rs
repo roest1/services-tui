@@ -54,6 +54,8 @@ pub struct UnitList {
     lines: Vec<Line>,
     /// What the cursor is on, and since when.
     on: Option<(Key, Instant)>,
+    /// The group whose name the cursor is on, so a refresh leaves it there.
+    head: Option<Group>,
     sel: usize,
     /// The state it was read in goes with it: another one is another answer.
     detail: Option<(Key, String, Detail, Instant)>,
@@ -78,6 +80,7 @@ impl UnitList {
             closed: HashSet::new(),
             lines: Vec::new(),
             on: None,
+            head: None,
             sel: 0,
             detail: None,
             reading: None,
@@ -132,6 +135,7 @@ impl UnitList {
         self.job = None;
         self.units.clear();
         self.on = None;
+        self.head = None;
         self.sel = 0;
         self.copied = false;
         Flow::Retarget
@@ -361,16 +365,25 @@ impl Screen for UnitList {
             _ => false,
         };
         let first = |l: &Line| matches!(l, Line::Unit(_));
+        let head = |l: &Line| self.head.is_some_and(|g| *l == Line::Head(g));
         let at = self.lines.iter().position(is);
         match &self.on {
             // It went, or its group was closed.
             Some(_) => at.unwrap_or(self.sel),
-            None => self.lines.iter().position(first).unwrap_or(0),
+            None => self
+                .lines
+                .iter()
+                .position(head)
+                .unwrap_or_else(|| self.lines.iter().position(first).unwrap_or(0)),
         }
     }
 
     fn focus(&mut self, sel: usize) {
         self.sel = sel;
+        self.head = match self.lines.get(sel) {
+            Some(Line::Head(g)) => Some(*g),
+            _ => None,
+        };
         let key = self.unit(sel).map(Unit::key);
         if key != self.on.as_ref().map(|o| o.0.clone()) {
             self.copied = false;
