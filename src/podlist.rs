@@ -25,6 +25,8 @@ const LOOPS: Duration = Duration::from_secs(60);
 /// How many lines of its log are read for the pane.
 const TAIL: usize = 60;
 
+type Logged = Result<Vec<LogLine>, String>;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Line {
     Head(Group),
@@ -44,8 +46,9 @@ pub struct PodList {
     on: Option<(String, Instant)>,
     sel: usize,
     /// Its log, with the state it was read in: another one is another answer.
-    detail: Option<(String, String, Vec<LogLine>, Instant)>,
-    reading: Option<(String, String, Job<Vec<LogLine>>)>,
+    /// `Err` is what podman said instead.
+    detail: Option<(String, String, Logged, Instant)>,
+    reading: Option<(String, String, Job<Logged>)>,
     watch: Watch<String>,
     restarts: HashMap<String, (u64, Option<Instant>)>,
     copied: bool,
@@ -157,7 +160,7 @@ impl PodList {
     fn read(&mut self) -> bool {
         if let Some((id, state, job)) = &self.reading {
             if let Some(lines) = job.take() {
-                let lines = lines.unwrap_or_default();
+                let lines = lines.unwrap_or_else(|_| Ok(Vec::new()));
                 self.detail = Some((id.clone(), state.clone(), lines, Instant::now()));
                 self.reading = None;
                 return true;
@@ -178,7 +181,10 @@ impl PodList {
             let cmd = podman::logs_cmd(&c.name, TAIL);
             let job = Job::new(move || {
                 let o = cmd.run();
-                podman::lines(&o.stdout, &o.stderr)
+                match o.ok {
+                    true => Ok(podman::lines(&o.stdout, &o.stderr)),
+                    false => Err(o.stderr),
+                }
             });
             self.reading = Some((id, state, job));
         }
@@ -356,7 +362,13 @@ impl Screen for PodList {
 
         let empty = Vec::new();
         let log = match &self.detail {
-            Some((id, _, lines, _)) if *id == c.id => Some(lines),
+            Some((id, _, Ok(lines), _)) if *id == c.id => Some(lines),
+            Some((id, _, Err(e), _)) if *id == c.id => {
+                for l in e.lines() {
+                    out.extend(wrapped(l, cells).iter().map(|l| colour(RED, l)));
+                }
+                None
+            }
             _ => None,
         };
         match log.unwrap_or(&empty) {

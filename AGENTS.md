@@ -53,7 +53,8 @@ So is reaching another machine over ssh: run `services` there.
   Stopped with `podman`, systemd would only start it again.
 - **A container `podman stop` ended did not fail,** whatever its exit code: a shell that ignores
   TERM is killed, 137. `StoppedByUser` is asked of `podman inspect`, only for those that ended
-  with an error.
+  with an error or that podman restarted: a loop that ended well when stopped would look like a
+  loop for a minute.
 - **`podman logs` writes what the container wrote to stderr on its own stderr.** Both are read with
   `--timestamps` and put back in order by time.
 - **CPU is worked out from two readings of the time used,** because neither `systemctl show` nor

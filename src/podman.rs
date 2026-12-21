@@ -144,11 +144,11 @@ fn ports(v: &Value) -> Vec<String> {
 }
 
 /// What `podman ps` does not say: whether it was stopped on purpose, or for
-/// want of memory. Asked only of the ones that ended with an error.
+/// want of memory.
 pub fn with_inspect(all: &mut [Container]) {
     let ids: Vec<String> = all
         .iter()
-        .filter(|c| c.state == "exited" && c.exit_code != 0)
+        .filter(|c| worth_inspecting(c))
         .map(|c| c.id.clone())
         .collect();
     if ids.is_empty() {
@@ -158,6 +158,12 @@ pub fn with_inspect(all: &mut [Container]) {
     let argv = ["podman".to_string()].into_iter().chain(args).chain(ids);
     let o = Cmd::new(argv).run();
     inspected(all, &o.stdout);
+}
+
+/// The ones that ended with an error, and those podman restarted: one that
+/// was looping and ended well when stopped would be looping for another minute.
+fn worth_inspecting(c: &Container) -> bool {
+    c.state == "exited" && (c.exit_code != 0 || c.restarts > 0)
 }
 
 pub fn inspected(all: &mut [Container], json: &str) {
@@ -252,7 +258,9 @@ pub fn why(c: &Container) -> Option<String> {
         137 => "It was killed, by signal 9.".into(),
         139 => "It crashed: signal 11, a segmentation fault.".into(),
         143 => "It was ended by signal 15, TERM.".into(),
-        n if n > 128 => format!("It was ended by signal {}.", n - 128),
+        // Linux has signals 1 to 64. Above that it is a status, as 255 is
+        // from `exit(-1)`.
+        n @ 129..=192 => format!("It was ended by signal {}.", n - 128),
         n => format!("Its program ended with an error, status {n}."),
     })
 }
@@ -260,10 +268,9 @@ pub fn why(c: &Container) -> Option<String> {
 /// One line of `podman logs --timestamps`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
+    /// Seconds since 1970.
     pub at: i64,
     pub text: String,
-    /// Written to its stderr.
-    pub err: bool,
 }
 
 pub fn logs_cmd(id: &str, tail: usize) -> Cmd {
@@ -272,38 +279,53 @@ pub fn logs_cmd(id: &str, tail: usize) -> Cmd {
 }
 
 /// Its stdout and stderr, which podman gives back on its own two, in the order
-/// they were written.
+/// they were written. By time and not by the text: Go leaves the zeros off the
+/// end of a fraction, so `52Z` would sort after `52.9Z`, and the offset is
+/// local and changes with the clocks.
 pub fn lines(stdout: &str, stderr: &str) -> Vec<Line> {
-    let read = |all: &str, err: bool| -> Vec<(String, Line)> {
+    let read = |all: &str| -> Vec<((i64, u32), Line)> {
         all.lines()
             .filter_map(|l| {
                 let (stamp, text) = l.split_once(' ').unwrap_or((l, ""));
-                let at = rfc3339(stamp)?;
+                let at = instant(stamp)?;
                 let line = Line {
-                    at,
+                    at: at.0,
                     text: text.to_string(),
-                    err,
                 };
-                Some((stamp.to_string(), line))
+                Some((at, line))
             })
             .collect()
     };
-    let mut all = read(stdout, false);
-    all.extend(read(stderr, true));
-    // Nanoseconds and the same offset on every line, so the text sorts as time.
-    all.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut all = read(stdout);
+    all.extend(read(stderr));
+    // Stable: two lines of one at the same time stay in its order.
+    all.sort_by_key(|l| l.0);
     all.into_iter().map(|(_, l)| l).collect()
 }
 
 /// `2026-12-21T10:12:52.669131983Z` or `...+01:00`, in seconds since 1970.
 pub fn rfc3339(s: &str) -> Option<i64> {
+    instant(s).map(|t| t.0)
+}
+
+/// The same, as seconds since 1970 and the nanoseconds after them.
+fn instant(s: &str) -> Option<(i64, u32)> {
     let n = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
     let (y, mo, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
     let (h, mi, se) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);
     if s.as_bytes().get(10) != Some(&b'T') {
         return None;
     }
-    let zone = s[19..].trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let rest = &s[19..];
+    let (nanos, zone) = match rest.strip_prefix('.') {
+        Some(f) => {
+            let digits = f.find(|c: char| !c.is_ascii_digit()).unwrap_or(f.len());
+            let fraction = f.get(..digits.min(9))?;
+            let nanos = format!("{fraction:0<9}").parse::<u32>().ok()?;
+            (nanos, &f[digits..])
+        }
+        None => (0, rest),
+    };
     let offset = match zone {
         "Z" => 0,
         z if z.len() == 6 && (z.starts_with('+') || z.starts_with('-')) => {
@@ -314,7 +336,8 @@ pub fn rfc3339(s: &str) -> Option<i64> {
         }
         _ => return None,
     };
-    Some(days(y, mo, d) * 86400 + h * 3600 + mi * 60 + se - offset)
+    let seconds = days(y, mo, d) * 86400 + h * 3600 + mi * 60 + se - offset;
+    Some((seconds, nanos))
 }
 
 /// Days from 1970-01-01 to a date, by Howard Hinnant's method.
@@ -368,15 +391,51 @@ mod tests {
         assert!(why(&all[2]).unwrap().contains("did not end when asked"));
         assert!(why(&all[1]).unwrap().contains("status 3"));
         assert_eq!(why(&all[0]), None);
+        let ended = |exit_code| Container {
+            state: "exited".into(),
+            exit_code,
+            ..Container::default()
+        };
+        assert!(why(&ended(130)).unwrap().contains("signal 2"));
+        assert!(why(&ended(255)).unwrap().contains("status 255"));
+    }
+
+    #[test]
+    fn a_loop_that_ended_well_is_asked_whether_it_was_stopped() {
+        let c = |exit_code, restarts| Container {
+            state: "exited".into(),
+            exit_code,
+            restarts,
+            ..Container::default()
+        };
+        assert!(worth_inspecting(&c(0, 4)) && worth_inspecting(&c(1, 0)));
+        assert!(!worth_inspecting(&c(0, 0)));
     }
 
     #[test]
     fn stdout_and_stderr_in_the_order_they_were_written() {
-        let out = "2026-12-21T10:12:52.669131983Z hello\n2026-12-21T10:12:54.000000000Z again";
-        let err = "2026-12-21T10:12:53.100000000Z oops";
+        let out = "2026-12-21T10:12:52.669131983Z hello\n2026-12-21T10:12:54Z again";
+        let err = "2026-12-21T10:12:53.1Z oops";
         let all = lines(out, err);
-        let got: Vec<(&str, bool)> = all.iter().map(|l| (l.text.as_str(), l.err)).collect();
-        assert_eq!(got, [("hello", false), ("oops", true), ("again", false)]);
+        let got: Vec<&str> = all.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(got, ["hello", "oops", "again"]);
+    }
+
+    #[test]
+    fn times_sort_as_times_and_not_as_text() {
+        // Go writes no zeros at the end of a fraction, and `Z` sorts after `.`.
+        let out = "2026-12-21T10:12:52Z first\n2026-12-21T10:12:52.19Z third";
+        let err = "2026-12-21T10:12:52.1Z second";
+        let got: Vec<String> = lines(out, err).into_iter().map(|l| l.text).collect();
+        assert_eq!(got, ["first", "second", "third"]);
+        // The clocks went back an hour between the two.
+        let out = "2026-11-01T01:30:00-04:00 before\n2026-11-01T01:10:00-05:00 after";
+        let got: Vec<String> = lines(out, "").into_iter().map(|l| l.text).collect();
+        assert_eq!(got, ["before", "after"]);
+        assert_eq!(
+            instant("2026-12-21T10:12:52.5Z").map(|t| t.1),
+            Some(500_000_000)
+        );
     }
 
     #[test]
