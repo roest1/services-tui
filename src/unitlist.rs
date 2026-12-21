@@ -214,7 +214,9 @@ impl UnitList {
     fn watched(&self) -> Option<(Key, Cmd)> {
         let (key, since) = self.on.as_ref()?;
         let u = self.units.iter().find(|u| &u.key() == key)?;
-        let up = matches!(u.active.as_str(), "active" | "reloading" | "deactivating");
+        // `active (exited)` is a oneshot that ran: nothing is running.
+        let up = matches!(u.active.as_str(), "active" | "reloading" | "deactivating")
+            && u.sub != "exited";
         (up && since.elapsed() >= REST).then(|| (key.clone(), stats::unit_cmd(key.0, &key.1)))
     }
 }
