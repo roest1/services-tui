@@ -131,34 +131,38 @@ enum State {
     Container(String, Option<Box<Container>>),
 }
 
+/// What a command said, with how it is after, asked on the same thread once
+/// the command has ended.
+type Ran = (Output, Option<State>);
+
 pub struct Act {
     name: String,
     sudo: Sudo,
     /// The choice to open on, if a key named one.
     wanted: Option<Verb>,
     state: State,
-    look: Option<Job<State>>,
-    looked: Instant,
-    running: Option<(Cmd, Job<Output>)>,
+    /// `None` from a look is podman or systemd not answering, which says
+    /// nothing new.
+    look: Option<Job<Option<State>>>,
+    /// `None`: to be looked at now.
+    looked: Option<Instant>,
+    running: Option<(Cmd, Job<Ran>)>,
     last: Option<(Cmd, Output)>,
 }
 
 impl Act {
     pub fn new(manager: Manager, name: &str, wanted: Option<Verb>, sudo: &Sudo) -> Self {
-        Self::of(
-            name,
-            State::Unit(manager, look(manager, name)),
-            wanted,
-            sudo,
-        )
+        let props = look(manager, name).unwrap_or_default();
+        Self::of(name, State::Unit(manager, props), wanted, sudo)
     }
 
-    /// A container, or the unit that runs it.
+    /// A container, or the unit that runs it. As the list has it: asking
+    /// `podman` again would hold up the screen, and it is asked within a second.
     pub fn container(c: &Container, wanted: Option<Verb>, sudo: &Sudo) -> Self {
         if let Some(unit) = &c.unit {
             return Self::new(podman::manager(), unit, wanted, sudo);
         }
-        let state = State::Container(c.id.clone(), podman::one(&c.id).map(Box::new));
+        let state = State::Container(c.id.clone(), Some(Box::new(c.clone())));
         Self::of(&c.name, state, wanted, sudo)
     }
 
@@ -169,7 +173,7 @@ impl Act {
             wanted,
             state,
             look: None,
-            looked: Instant::now(),
+            looked: Some(Instant::now()),
             running: None,
             last: None,
         }
@@ -266,29 +270,42 @@ impl Act {
         self.last = None;
         // Out of sudo mode sudo may ask, and only the real terminal can answer.
         if cmd.sudo && !self.sudo.on() {
-            self.looked = Instant::now() - Duration::from_secs(60);
+            // Looked at once the terminal is back. One asked for before would
+            // answer with how it was.
+            self.look = None;
+            self.looked = None;
             return Flow::Detach(cmd.typed());
         }
-        let job = cmd.clone();
-        self.running = Some((cmd, Job::new(move || job.run())));
+        let (job, state, name) = (cmd.clone(), self.state.clone(), self.name.clone());
+        let work = move || (job.run(), state.looked_again(&name));
+        self.running = Some((cmd, Job::new(work)));
         Flow::Retarget
     }
 }
 
 impl State {
-    /// The same unit or container, asked again.
-    fn looked_again(&self, name: &str) -> State {
+    /// The same unit or container, asked again: `None` when nothing answered.
+    fn looked_again(&self, name: &str) -> Option<State> {
         match self {
-            State::Unit(m, _) => State::Unit(*m, look(*m, name)),
-            State::Container(id, _) => State::Container(id.clone(), podman::one(id).map(Box::new)),
+            State::Unit(m, _) => look(*m, name).map(|p| State::Unit(*m, p)),
+            State::Container(id, _) => {
+                let found = podman::one(id).ok()?;
+                Some(State::Container(id.clone(), found.map(Box::new)))
+            }
         }
     }
 }
 
-fn look(manager: Manager, name: &str) -> HashMap<String, String> {
-    let props = "LoadState,ActiveState,SubState,UnitFileState,CanReload,NeedDaemonReload,StateChangeTimestamp,Result,ExecMainStatus";
-    let args = ["show", "--timestamp=unix", "-p", props, "--", name];
-    props_of(&Cmd::systemctl(manager, args).run().stdout)
+/// What the pane says of it, and what `unitlist::why` reads. `None` when
+/// systemd did not answer: a unit it does not know is `LoadState=not-found`.
+fn look(manager: Manager, name: &str) -> Option<HashMap<String, String>> {
+    let props = "LoadState,LoadError,ActiveState,SubState,UnitFileState,CanReload,\
+                 NeedDaemonReload,StateChangeTimestamp,Result,ExecMainStatus,\
+                 ConditionResult,ConditionTimestamp"
+        .replace(' ', "");
+    let args = ["show", "--timestamp=unix", "-p", &props, "--", name];
+    let o = Cmd::systemctl(manager, args).run();
+    o.ok.then(|| props_of(&o.stdout))
 }
 
 impl Screen for Act {
@@ -345,7 +362,10 @@ impl Screen for Act {
             let cmd = self.cmd(verb);
             out.push(format!("{BOLD}$ {}{OFF}", cmd.shown()));
             out.extend(wrapped(self.does(verb), cells));
-            let cuts = matches!(verb, Verb::Stop | Verb::Restart) && carries_ssh(&self.name);
+            // Your own units and containers carry no one's ssh.
+            let system = matches!(self.state, State::Unit(Manager::System, _));
+            let cuts =
+                matches!(verb, Verb::Stop | Verb::Restart) && system && carries_ssh(&self.name);
             if cuts && std::env::var_os("SSH_CONNECTION").is_some() {
                 out.push(String::new());
                 let why = "You are here over ssh, and this can cut you off.";
@@ -376,13 +396,16 @@ impl Screen for Act {
 
     fn tick(&mut self) -> Tick {
         if let Some((cmd, job)) = &self.running {
-            if let Some(o) = job.take() {
-                self.last = Some((cmd.clone(), o.unwrap_or_default()));
+            if let Some(done) = job.take() {
+                let (o, after) = done.unwrap_or_default();
+                self.last = Some((cmd.clone(), o));
                 self.running = None;
                 // One asked for before this ended would answer with how it was.
                 self.look = None;
-                self.looked = Instant::now();
-                self.state = self.state.looked_again(&self.name);
+                self.looked = Some(Instant::now());
+                if let Some(after) = after {
+                    self.state = after;
+                }
                 return Tick::Retarget;
             }
         }
@@ -390,8 +413,8 @@ impl Screen for Act {
             Some(job) => {
                 if let Some(new) = job.take() {
                     self.look = None;
-                    self.looked = Instant::now();
-                    let Ok(new) = new else {
+                    self.looked = Some(Instant::now());
+                    let Ok(Some(new)) = new else {
                         return Tick::Wake(Duration::from_millis(600));
                     };
                     if new != self.state {
@@ -406,7 +429,10 @@ impl Screen for Act {
                     }
                 }
             }
-            None if self.looked.elapsed() > Duration::from_secs(1) => {
+            None if self
+                .looked
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(1)) =>
+            {
                 let (state, name) = (self.state.clone(), self.name.clone());
                 self.look = Some(Job::new(move || state.looked_again(&name)));
             }

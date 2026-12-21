@@ -204,16 +204,22 @@ pub fn snapshot() -> Snapshot {
     }
 }
 
-/// One container, asked again: `None` once it is gone.
-pub fn one(id: &str) -> Option<Container> {
+/// One container, asked again: `Ok(None)` once it is gone, and `Err` when
+/// podman did not answer, which says nothing about whether it is there.
+pub fn one(id: &str) -> Result<Option<Container>, String> {
     let filter = format!("id={id}");
     let o = Cmd::new([
         "podman", "ps", "--all", "--format", "json", "--filter", &filter,
     ])
     .run();
-    let mut found = containers(&o.stdout).into_iter().find(|c| c.id == id)?;
+    if !o.ok {
+        return Err(o.stderr);
+    }
+    let Some(mut found) = containers(&o.stdout).into_iter().find(|c| c.id == id) else {
+        return Ok(None);
+    };
     with_inspect(std::slice::from_mut(&mut found));
-    Some(found)
+    Ok(Some(found))
 }
 
 /// The systemd that runs your containers' units: your own, unless you are root.
