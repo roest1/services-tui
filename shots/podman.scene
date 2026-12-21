@@ -1,0 +1,18 @@
+# Your containers: what is failing first, then what runs, and what it uses.
+size 130 32
+run services-world
+wait ingest
+keys ggkllj
+wait Traceback
+shot 31-podman
+keys /cache<cr>
+wait ▂▂▂
+shot 32-container-stats
+keys a
+wait leave it
+keys j
+shot 33-restart
+keys j
+keys <cr>
+wait Done
+shot 34-stopped

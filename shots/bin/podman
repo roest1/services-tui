@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# The containers of the person on the server shots/bin makes up. It answers what
+# src/ asks of podman, and says so if it is asked anything else. `stop` and
+# `start` change one file in HOME.
+set -euo pipefail
+
+now=${SHOTS_NOW:?}
+asked=$*
+stopped=$HOME/cache-stopped
+id() { echo "$1$1$1$1$1$1$1$1"; } # 64 characters from 8
+never=-62135596800
+
+# NAME ID IMAGE STATE STATUS EXIT STARTED EXITED UNIT PORTS
+container() {
+	local labels=null ports=null
+	[ -z "$9" ] || labels="{\"PODMAN_SYSTEMD_UNIT\":\"$9\"}"
+	[ -z "${10}" ] || ports="[{\"host_ip\":\"\",\"container_port\":${10#*:},\"host_port\":${10%:*},\"range\":1,\"protocol\":\"tcp\"}]"
+	printf '%s{"Id":"%s","Names":["%s"],"Image":"%s","State":"%s","Status":"%s","ExitCode":%s,"StartedAt":%s,"ExitedAt":%s,"Restarts":0,"Labels":%s,"Ports":%s,"PodName":"","IsInfra":false}' \
+		"$sep" "$(id "$2")" "$1" "$3" "$4" "$5" "$6" "$7" "$8" "$labels" "$ports"
+	sep=,
+}
+
+all() {
+	sep=
+	printf '['
+	container db 0db0db0d docker.io/library/postgres:16 running "Up 12 days" 0 $((now - 1036800)) $never db.service 5432:5432
+	if [ -e "$stopped" ]; then
+		container cache 0cac0cac docker.io/library/valkey:8 exited "Exited (0) 1 second ago" 0 $((now - 7200)) $((now - 1)) "" ""
+	else
+		container cache 0cac0cac docker.io/library/valkey:8 running "Up 2 hours (healthy)" 0 $((now - 7200)) $never "" 6379:6379
+	fi
+	container scraper 05c405c4 localhost/scraper:latest exited "Exited (1) 14 minutes ago" 1 $((now - 900)) $((now - 840)) "" ""
+	container old-site 0e5e0e5e docker.io/library/nginx:1.27 exited "Exited (137) 3 days ago" 137 $((now - 864000)) $((now - 259200)) "" ""
+	echo ']'
+}
+
+# The ones asked about, with what `podman ps` does not say.
+inspect() {
+	local sep= i
+	printf '['
+	for i; do
+		case $i in
+		0e5e*) printf '%s{"Id":"%s","State":{"StoppedByUser":true,"OOMKilled":false}}' "$sep" "$i" ;;
+		*) printf '%s{"Id":"%s","State":{"StoppedByUser":false,"OOMKilled":false}}' "$sep" "$i" ;;
+		esac
+		sep=,
+	done
+	echo ']'
+}
+
+stamp() { date -u -d "@$((now - $1))" +%Y-%m-%dT%H:%M:%S.000000000Z; }
+
+case "$*" in
+"ps --all --format json") all ;;
+"ps --all --format json --filter id="*)
+	want=${asked##*id=}
+	all | sed 's/},{/}\n{/g; s/^\[//; s/\]$//' | grep -F "\"Id\":\"$want\"" | sed 's/^/[/; s/$/]/' || echo '[]' ;;
+"container inspect --format json "*)
+	shift 4
+	inspect "$@" ;;
+"logs --timestamps --tail "*" scraper")
+	echo "$(stamp 900) fetching 412 pages"
+	echo "$(stamp 841) Traceback (most recent call last):" >&2
+	echo "$(stamp 841)   File \"/app/scrape.py\", line 88, in fetch" >&2
+	echo "$(stamp 841) requests.exceptions.ConnectionError: Max retries exceeded" >&2
+	echo "$(stamp 840) giving up after 3 tries" ;;
+"logs --timestamps --tail "*" cache")
+	echo "$(stamp 7200) Server initialized"
+	echo "$(stamp 7199) Ready to accept connections tcp"
+	echo "$(stamp 300) DB saved on disk" ;;
+"logs --timestamps --tail "*) ;;
+"stats --no-stream --format json cache")
+	# 12% of one CPU, by the real clock: the screen reads it twice.
+	ns=$(($(date +%s%N) / 100 * 12))
+	printf '[{"id":"0cac0cac0cac","name":"cache","cpu_time":"%d.%09ds","mem_usage":"38.2MB / 16.5GB","block_io":"4.1MB / 120kB","pids":"5"}]\n' \
+		$((ns / 1000000000)) $((ns % 1000000000)) ;;
+"stop cache") touch "$stopped" ;;
+*) echo "podman $asked: not made up" | tee -a "${GH_MISSED:-/dev/null}" >&2 && exit 1 ;;
+esac

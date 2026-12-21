@@ -1,6 +1,8 @@
-//! The two tabs, named for the two commands, under the machine's name.
+//! The tabs, named for the commands, under the machine's name: `systemctl`,
+//! `journalctl`, and `podman` where it is installed.
 
 use crate::log::Log;
+use crate::podlist::PodList;
 use crate::sudo::Sudo;
 use crate::unitlist::UnitList;
 use tui_core::{Action, Canvas, Flow, Host, Pane, Row, Screen, Split, Tabs, Tick};
@@ -13,10 +15,13 @@ pub struct Top {
 
 impl Top {
     pub fn new(sudo: Sudo) -> Self {
-        let tabs: Vec<(String, Box<dyn Screen>)> = vec![
+        let mut tabs: Vec<(String, Box<dyn Screen>)> = vec![
             ("systemctl".into(), Box::new(UnitList::new(sudo.clone()))),
             ("journalctl".into(), Box::new(Log::of_machine(sudo.clone()))),
         ];
+        if crate::podman::installed() {
+            tabs.push(("podman".into(), Box::new(PodList::new(sudo.clone()))));
+        }
         // The screenshots name a machine nobody owns.
         let machine = std::env::var("SERVICES_HOST").unwrap_or_else(|_| {
             std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default()

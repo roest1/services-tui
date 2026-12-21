@@ -1,8 +1,8 @@
 //! A screen of text: a unit's file, every field of a log line, or something to
 //! be told.
 
-use crate::cmd::{Cmd, Job};
-use crate::draw::{clock, colour, copy, wrapped, BLU, BOLD, DIM, FAINT, OFF, RED};
+use crate::cmd::{Cmd, Job, Output};
+use crate::draw::{clock, colour, copy, day, now, wrapped, BLU, BOLD, DIM, FAINT, OFF, RED};
 use crate::journal::{field, Entry, Tally};
 use serde_json::Value;
 use std::time::Duration;
@@ -30,7 +30,7 @@ impl Text {
         }
     }
 
-    fn of(title: String, cmd: Cmd, head: Vec<String>, read: fn(&str) -> Vec<String>) -> Self {
+    fn of(title: String, cmd: Cmd, head: Vec<String>, read: fn(&Output) -> Vec<String>) -> Self {
         let run = cmd.clone();
         Self {
             title,
@@ -40,7 +40,7 @@ impl Text {
             job: Some(Job::new(move || {
                 let o = run.run();
                 if o.ok {
-                    read(&o.stdout)
+                    read(&o)
                 } else {
                     o.stderr.lines().map(|l| colour(RED, l)).collect()
                 }
@@ -51,8 +51,25 @@ impl Text {
 
     /// `systemctl cat`: the file, and every file that changes it.
     pub fn unit_file(name: &str, cmd: Cmd) -> Self {
-        Self::of(name.into(), cmd, Vec::new(), |out| {
-            out.lines().map(unit_line).collect()
+        Self::of(name.into(), cmd, Vec::new(), |o| {
+            o.stdout.lines().map(unit_line).collect()
+        })
+    }
+
+    /// `podman logs`: what a container wrote, on its stdout and its stderr.
+    pub fn container_log(name: &str) -> Self {
+        let cmd = crate::podman::logs_cmd(name, 2000);
+        Self::of(name.into(), cmd, Vec::new(), |o| {
+            let lines = crate::podman::lines(&o.stdout, &o.stderr);
+            let date = lines.iter().any(|l| day(l.at) != day(now()));
+            let mut out: Vec<String> = lines
+                .iter()
+                .map(|l| format!("{} {}", colour(FAINT, &clock(l.at, date)), l.text))
+                .collect();
+            if out.is_empty() {
+                out.push(colour(FAINT, "nothing in the log"));
+            }
+            out
         })
     }
 
@@ -72,7 +89,7 @@ impl Text {
         }
         head.extend(e.message.lines().map(String::from));
         head.push(String::new());
-        Self::of(e.ident.clone(), cmd, head, fields)
+        Self::of(e.ident.clone(), cmd, head, |o| fields(&o.stdout))
     }
 }
 

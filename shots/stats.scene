@@ -1,0 +1,7 @@
+# What a running service uses, read every two seconds while the cursor rests.
+size 130 32
+run services-world
+wait ingest
+keys /chart<cr>
+wait ▂▂▂
+shot 30-unit-stats

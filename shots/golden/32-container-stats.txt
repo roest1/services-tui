@@ -1,0 +1,32 @@
+ lighthouse  systemctl  journalctl  [ podman ]
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ▾ running          2 │cache
+   [ ● cache ]       2h │
+                        │running (healthy) for 2h, since 10:00:00
+                        │
+                        │image    docker.io/library/valkey:8
+                        │ports    6379->6379/tcp
+                        │id       0cac0cac0cac
+                        │tasks    5
+                        │cpu      12%       ▂▂▂
+                        │memory   36 MB     ███
+                        │disk     read 3.9 MB, wrote 0.1 MB
+                        │
+                        │10:00:00 Server initialized
+                        │10:00:01 Ready to accept connections tcp
+                        │11:55:00 DB saved on disk
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ $ podman inspect cache
+ enter log · a act · r restart · y copy the command · / find
+ k at the top row reaches the tabs · filtering on "cache" · / to change · esc to clear · < collapse · ctrl-c quit

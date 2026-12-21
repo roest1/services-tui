@@ -1,0 +1,32 @@
+ lighthouse  systemctl  journalctl  [ podman ]
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ▾ failing          1 │scraper
+   [ ✗ scraper ]    14m │
+                        │exited (1) for 14m, since 11:46:00
+   ▾ running          2 │Its program ended with an error, status 1.
+     ● cache         2h │
+     ● db   12d systemd │image    localhost/scraper:latest
+                        │id       05c405c405c4
+   ▾ not running      1 │
+     ○ old-site         │11:45:00 fetching 412 pages
+                        │11:45:59 Traceback (most recent call last):
+                        │11:45:59   File "/app/scrape.py", line 88, in fetch
+                        │11:45:59 requests.exceptions.ConnectionError: Max retries exceeded
+                        │11:46:00 giving up after 3 tries
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ $ podman inspect scraper
+ enter log · a act · r restart · y copy the command · / find
+ k at the top row reaches the tabs · < collapse · ctrl-c quit

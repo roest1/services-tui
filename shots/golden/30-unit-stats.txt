@@ -1,0 +1,32 @@
+ lighthouse  [ systemctl ]  journalctl  podman
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ▾ yours             2 │chart.service
+   [ ● chart ]       12d │Draws the charts
+                         │
+                         │active (running) for 12d, since Dec 26 12:00:00
+                         │Its file changed and systemd has not read it since: a, daemon-reload.
+                         │
+                         │at boot  yes, enabled
+                         │uses     pid 1200, 4 tasks
+                         │cpu      12%       ▂▂▂
+                         │memory   202 MB    ███
+                         │runs as  root
+                         │file     /etc/systemd/system/chart.service
+                         │
+                         │The system's log is closed to you. S for sudo mode.
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+ $ systemctl status chart
+ enter log · a act · r restart · c its file · y copy the command · / find
+ t service · u system and user · S sudo
+ k at the top row reaches the tabs · filtering on "chart" · / to change · esc to clear · < collapse · ctrl-c quit

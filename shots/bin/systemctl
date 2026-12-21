@@ -25,6 +25,7 @@ ago() { echo "@$((now - $1))"; }
 show() {
 	local name=$1 active=active sub=running result=success since=1036800 restarts=0 pid=1200
 	local memory=48000000 state=enabled path=/etc/systemd/system/$1 description= status=0 reload=no extra=
+	local cpu=5100000000
 	case $name in
 	ingest.service)
 		description="Reads the sensors" active=activating sub=auto-restart result=exit-code status=3
@@ -36,7 +37,9 @@ show() {
 	backup.timer)
 		description="Nightly backup" sub=waiting pid=0 memory='[not set]' extra='Triggers=backup.service' ;;
 	chart.service) description="Draws the charts" memory=212000000 reload=yes
-		extra='NeedDaemonReload=yes' ;;
+		extra='NeedDaemonReload=yes'
+		# 12% of one CPU, by the real clock: the screen reads it twice.
+		cpu=$(($(date +%s%N) / 100 * 12)) ;;
 	sshd.service) description="OpenSSH server daemon" path=/usr/lib/systemd/system/$name reload=yes ;;
 	*) path=/usr/lib/systemd/system/$name ;;
 	esac
@@ -52,6 +55,9 @@ show() {
 		ExecMainStatus=$status
 		MainPID=$pid
 		MemoryCurrent=$memory
+		CPUUsageNSec=$cpu
+		IOReadBytes=18446744073709551615
+		IOWriteBytes=18446744073709551615
 		TasksCurrent=$tasks
 		NRestarts=$restarts
 		StateChangeTimestamp=$(ago "$since")

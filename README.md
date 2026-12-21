@@ -1,6 +1,6 @@
 # services-tui
 
-`services`: `systemctl` and `journalctl` as one terminal UI. What is failing on this Linux machine, its log, and what to do about it.
+`services`: `systemctl`, `journalctl` and your own `podman` containers as one terminal UI. What is failing on this Linux machine, its log, and what to do about it.
 
 ![services on a made-up server: a service that keeps restarting, with its state, the reason and its log](docs/media/app.png)
 
@@ -9,6 +9,8 @@
 - **The log tab counts repeats.** The same error 20,000 times is one line with a number, so the other three errors can be seen.
 - **The line at the bottom is the command you would type** for what is on the screen. `y` copies it.
 - **Nothing starts or stops without showing its command first,** and only what fits the unit's state is offered.
+- **What a running service or container uses:** CPU, memory and tasks, read every two seconds while the cursor rests on it, with the last two minutes as bars.
+- **Your containers, in the same order:** failing, running, the rest. One that `podman stop` ended did not fail, whatever its exit code. One that systemd runs (Quadlet) is started and stopped through its unit.
 
 ![The log tab: every error since the machine started, each one once, with how often it was said](docs/media/journal.png)
 
@@ -29,9 +31,9 @@ The list of units is never read with sudo, and a log is one `sudo` call for as l
 
 | Key | Does |
 | --- | --- |
-| `enter` | a unit's log; on a log line, all of it |
-| `a`, `r` | act on a unit; the same, with restart chosen |
-| `c` | its file, and every file that changes it |
+| `enter` | a unit's or container's log; on a log line, all of it |
+| `a`, `r` | act on a unit or container; the same, with restart chosen |
+| `c` | its file, and every file that changes it; on a container, its unit's |
 | `t`, `u` | services, timers, sockets or all; system, user or both |
 | `o` | in a log: each line, or repeats counted |
 | `p` `b` `t` `u` `s` `m` `f` | in a log: priority, boot, since, unit, grep, from, follow |
@@ -53,10 +55,13 @@ cargo install --locked --git https://github.com/roest1/services-tui
 - **A log tab that counts looks at the last 50,000 lines,** and at 5,000 when it shows each.
 - **The same message with other numbers in it is the same message.** The last one is the one shown.
 - **Units on another machine:** run it there, over ssh.
+- **Containers that are not yours:** root's, or another user's. `podman` is run as you, and never through sudo.
+- **Docker.** It would need root or its group.
+- **CPU and memory for the whole list.** `systemctl show` for every service takes most of a second, so only the one under the cursor is read.
 
 ## Others
 
-[systemctl-tui](https://github.com/rgwood/systemctl-tui) and [isd](https://github.com/kainctl/isd) do more: editing unit files, remote hosts, settings. [lazyjournal](https://github.com/Lifailon/lazyjournal) reads far more kinds of log. Offering only what fits a unit's state is [sysz](https://github.com/joehillen/sysz)'s idea.
+[systemctl-tui](https://github.com/rgwood/systemctl-tui) and [isd](https://github.com/kainctl/isd) do more: editing unit files, remote hosts, settings. [lazyjournal](https://github.com/Lifailon/lazyjournal) reads far more kinds of log. [oxker](https://github.com/mrjackwills/oxker) does more with Docker and Podman containers, also on other machines. Offering only what fits a unit's state is [sysz](https://github.com/joehillen/sysz)'s idea.
 
 ## Develop
 

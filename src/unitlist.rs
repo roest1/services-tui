@@ -9,6 +9,7 @@ use crate::draw::{
 };
 use crate::journal::{entry, Entry};
 use crate::log::Log;
+use crate::stats::{self, Watch};
 use crate::sudo::Sudo;
 use crate::text::Text;
 use crate::units::{props_of, snapshot, unix, Files, Group, Key, Kind, Snapshot, Unit};
@@ -58,6 +59,7 @@ pub struct UnitList {
     detail: Option<(Key, String, Detail, Instant)>,
     reading: Option<(Key, String, Job<Detail>)>,
     restarts: HashMap<Key, (u64, Option<Instant>)>,
+    watch: Watch<Key>,
     copied: bool,
 }
 
@@ -80,6 +82,7 @@ impl UnitList {
             detail: None,
             reading: None,
             restarts: HashMap::new(),
+            watch: Watch::default(),
             copied: false,
         }
     }
@@ -204,6 +207,15 @@ impl UnitList {
             self.reading = Some((key, state, job));
         }
         false
+    }
+
+    /// What to read its use of the machine with: only one that is running, once
+    /// the cursor rests on it. Never with sudo, so it may be on a timer.
+    fn watched(&self) -> Option<(Key, Cmd)> {
+        let (key, since) = self.on.as_ref()?;
+        let u = self.units.iter().find(|u| &u.key() == key)?;
+        let up = matches!(u.active.as_str(), "active" | "reloading" | "deactivating");
+        (up && since.elapsed() >= REST).then(|| (key.clone(), stats::unit_cmd(key.0, &key.1)))
     }
 }
 
@@ -445,14 +457,24 @@ impl Screen for UnitList {
                 .ok()
                 .filter(|&n| n > 0 && n < u64::MAX)
         };
+        let used = self
+            .watch
+            .of(&u.key())
+            .and_then(|h| h.last().map(|s| (h, s)));
+        let tasks = used.map_or(number("TasksCurrent"), |(_, s)| s.tasks);
         let mut uses = Vec::new();
         uses.extend(number("MainPID").map(|n| format!("pid {n}")));
-        uses.extend(number("MemoryCurrent").map(bytes));
-        uses.extend(number("TasksCurrent").map(|n| match n {
+        if used.is_none() {
+            uses.extend(number("MemoryCurrent").map(bytes));
+        }
+        uses.extend(tasks.map(|n| match n {
             1 => "1 task".into(),
             n => format!("{n} tasks"),
         }));
         fact("uses", uses.join(", "));
+        for (name, value) in used.map(|(h, _)| h.lines(cells)).unwrap_or_default() {
+            fact(name, value);
+        }
         if !u.user {
             fact(
                 "runs as",
@@ -592,12 +614,14 @@ impl Screen for UnitList {
             let (m, kind, files) = (self.managers.clone(), self.kind, self.files.clone());
             self.job = Some(Job::new(move || snapshot(&m, kind, files, afresh)));
         }
-        if self.read() {
+        let watched = self.watched();
+        if self.watch.tick(watched, stats::of_unit) | self.read() {
             return Tick::Changed;
         }
         // Often only while an answer is on its way, or the cursor has just moved.
         let soon = self.job.is_some()
             || self.reading.is_some()
+            || self.watch.busy()
             || self.on.as_ref().is_some_and(|o| o.1.elapsed() <= REST);
         Tick::Wake(Duration::from_millis(if soon { 60 } else { 600 }))
     }
