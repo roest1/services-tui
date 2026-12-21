@@ -184,6 +184,11 @@ impl UnitList {
     /// Read what is known about the unit under the cursor, once the cursor has
     /// come to rest on it.
     fn read(&mut self) -> bool {
+        let on = self.on.as_ref().map(|o| &o.0);
+        // The cursor has moved on: its answer is not waited for.
+        if self.reading.as_ref().is_some_and(|r| Some(&r.0) != on) {
+            self.reading = None;
+        }
         if let Some((key, state, job)) = &self.reading {
             if let Some(d) = job.take() {
                 let d = d.unwrap_or_default();
@@ -593,6 +598,15 @@ impl Screen for UnitList {
             return Flow::Continue;
         };
         let (m, name) = u.key();
+        if matches!(action, Action::Key('a' | 'r')) {
+            // What is done there changes what it says, also where its state
+            // does not, as `enable` or `daemon-reload`. Shown until read again.
+            if let Some(d) = self.detail.as_mut().filter(|d| d.0 == (m, name.clone())) {
+                d.1.clear();
+            }
+            // One on its way was asked before, and would be taken as the answer.
+            self.reading = None;
+        }
         match action {
             Action::Activate => {
                 Flow::Push(Box::new(Log::of_unit(Some(m), &name, self.sudo.clone())))

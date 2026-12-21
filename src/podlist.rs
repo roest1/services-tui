@@ -161,6 +161,11 @@ impl PodList {
 
     /// Read its log once the cursor has come to rest on it.
     fn read(&mut self) -> bool {
+        let on = self.on.as_ref().map(|o| &o.0);
+        // The cursor has moved on: its answer is not waited for.
+        if self.reading.as_ref().is_some_and(|r| Some(&r.0) != on) {
+            self.reading = None;
+        }
         if let Some((id, state, job)) = &self.reading {
             if let Some(lines) = job.take() {
                 let lines = lines.unwrap_or_else(|_| Ok(Vec::new()));
