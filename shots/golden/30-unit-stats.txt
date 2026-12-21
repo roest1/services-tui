@@ -9,12 +9,12 @@
                          │at boot  yes, enabled
                          │uses     pid 1200, 4 tasks
                          │cpu      12%       ▂▂▂
-                         │memory   202 MB    ███
+                         │memory   212 MB    ▁▁▁
+                         │peak     260 MB
                          │runs as  root
                          │file     /etc/systemd/system/chart.service
                          │
                          │The system's log is closed to you. S for sudo mode.
-                         │
                          │
                          │
                          │

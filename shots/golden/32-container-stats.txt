@@ -9,8 +9,8 @@
                         │id       0cac0cac0cac
                         │tasks    5
                         │cpu      12%       ▂▂▂
-                        │memory   36 MB     ███
-                        │disk     read 3.9 MB, wrote 0.1 MB
+                        │memory   38 MB     ▁▁▁
+                        │disk     read 4.1 MB, wrote 120 kB
                         │
                         │10:00:00 Server initialized
                         │10:00:01 Ready to accept connections tcp

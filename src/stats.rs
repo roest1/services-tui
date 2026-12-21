@@ -97,23 +97,27 @@ impl History {
         if let Some(m) = last.memory {
             let seen = self.memory();
             let high = seen.iter().copied().fold(0.0, f64::max);
-            // At least half of it, so a few kilobytes either way is no climb.
-            let low = seen.iter().copied().fold(high / 2.0, f64::min);
-            let mut value = bytes(m);
-            if let Some(p) = last.peak.filter(|&p| p > m) {
-                value = format!("{value}, at most {}", bytes(p));
-                out.push(fact("memory", value, String::new()));
-            } else {
-                out.push(fact("memory", value, bars(&seen, low, high, room)));
+            let least = seen.iter().copied().fold(high, f64::min);
+            // From half the most at least, so a few kilobytes either way is no
+            // climb. All within 1% is a flat line, which would otherwise be a
+            // row of full bars, as if it were at a limit.
+            let low = match high - least <= high * 0.01 {
+                true => high,
+                false => least.min(high / 2.0),
+            };
+            out.push(fact("memory", bytes(m), bars(&seen, low, high, room)));
+            // systemd 255 and later have it for nearly every unit, and nearly
+            // always a few kilobytes above what it uses now.
+            if let Some(p) = last.peak.filter(|&p| bytes(p) != bytes(m)) {
+                out.push(("peak", bytes(p)));
             }
         }
-        if last.read.unwrap_or(0) + last.written.unwrap_or(0) > 0 {
-            let said = format!(
-                "read {}, wrote {}",
-                bytes(last.read.unwrap_or(0)),
-                bytes(last.written.unwrap_or(0))
-            );
-            out.push(("disk", said));
+        let (read, written) = (last.read.unwrap_or(0), last.written.unwrap_or(0));
+        if read > 0 || written > 0 {
+            out.push((
+                "disk",
+                format!("read {}, wrote {}", bytes(read), bytes(written)),
+            ));
         }
         out
     }
@@ -292,7 +296,9 @@ pub fn duration(s: &str) -> Option<u64> {
     Some(total as u64)
 }
 
-/// `274.4kB`, `16.87GB`, `0B`: powers of 1000, as podman writes them.
+/// `274.4kB`, `16.87GB`, `0B`: powers of 1000, as podman writes them. And
+/// `38.2MiB`, powers of 1024, as Docker writes them and the library they share
+/// can.
 pub fn size(s: &str) -> Option<u64> {
     let s = s.trim();
     let at = s.find(|c: char| !c.is_ascii_digit() && c != '.')?;
@@ -303,6 +309,12 @@ pub fn size(s: &str) -> Option<u64> {
         "MB" => 1e6,
         "GB" => 1e9,
         "TB" => 1e12,
+        "PB" => 1e15,
+        "KiB" => 1024.0,
+        "MiB" => 1048576.0,
+        "GiB" => 1073741824.0,
+        "TiB" => 1099511627776.0,
+        "PiB" => 1125899906842624.0,
         _ => return None,
     };
     Some((n * scale) as u64)
@@ -322,6 +334,9 @@ mod tests {
         assert_eq!(size("274.4kB"), Some(274_400));
         assert_eq!(size("0B"), Some(0));
         assert_eq!(size("1.5GB"), Some(1_500_000_000));
+        assert_eq!(size("2MiB"), Some(2 << 20));
+        assert_eq!(size("1.5 KiB"), Some(1536));
+        assert_eq!(size("3 furlongs"), None);
         let json = r#"[{"id":"988b","name":"web","cpu_time":"2s","mem_usage":"2MB / 16.87GB",
                         "block_io":"1kB / 0B","pids":"2"}]"#;
         let s = of_container(json);
@@ -364,9 +379,30 @@ mod tests {
         h.add(t + Duration::from_secs(4), at(10));
         assert_eq!(h.cpu(), [12.0]);
         let lines: Vec<String> = h.lines(80).iter().map(|l| unstyled(&l.1).into()).collect();
-        assert_eq!(lines, ["12%", "1.0 MB    ██"]);
+        // The same memory all along: a flat line.
+        assert_eq!(lines, ["12%", "1.0 MB    ▁▁"]);
         h.add(t + Duration::from_secs(6), Sample::default());
         assert_eq!(h.samples.len(), 3);
+    }
+
+    #[test]
+    fn memory_climbs_and_its_peak_is_said_when_it_differs() {
+        let t = Instant::now();
+        let mut h = History::default();
+        let at = |memory, peak| Sample {
+            memory: Some(memory),
+            peak: Some(peak),
+            ..Sample::default()
+        };
+        // What systemd 255 says of a steady service: a peak a page above now.
+        for i in 0..3 {
+            h.add(t + Duration::from_secs(i), at(48_000_000, 48_004_096));
+        }
+        let lines: Vec<String> = h.lines(80).iter().map(|l| unstyled(&l.1).into()).collect();
+        assert_eq!(lines, ["48 MB     ▁▁"]);
+        h.add(t + Duration::from_secs(3), at(96_000_000, 120_000_000));
+        let lines: Vec<String> = h.lines(80).iter().map(|l| unstyled(&l.1).into()).collect();
+        assert_eq!(lines, ["96 MB     ▁▁█", "120 MB"]);
     }
 
     #[test]

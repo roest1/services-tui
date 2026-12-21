@@ -50,16 +50,29 @@ pub fn thousands(n: u64) -> String {
     out
 }
 
+/// `512 B`, `4.1 kB`, `48 MB`: powers of 1000, which is what the names mean
+/// and how `podman` writes them. `systemctl status` writes powers of 1024, so
+/// its `46.0M` is `48 MB` here.
 pub fn bytes(n: u64) -> String {
-    match n as f64 / 1048576.0 {
-        m if m >= 1024.0 => format!("{:.1} GB", m / 1024.0),
-        m if m >= 10.0 => format!("{m:.0} MB"),
-        m => format!("{m:.1} MB"),
+    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut unit = 0;
+    // 999.5 and up would be written as 1000 of this unit.
+    while v >= 999.5 && unit < UNITS.len() - 1 {
+        v /= 1000.0;
+        unit += 1;
+    }
+    match (unit, v) {
+        (0, _) => format!("{n} B"),
+        (_, v) if v < 9.95 => format!("{v:.1} {}", UNITS[unit]),
+        (_, v) => format!("{v:.0} {}", UNITS[unit]),
     }
 }
 
 fn local(at: i64) -> libc::tm {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // `time_t` is 32 bits on some machines, where 2038 and later cannot be said.
+    let at = at as libc::time_t;
     unsafe { libc::localtime_r(&at, &mut tm) };
     tm
 }
@@ -139,7 +152,10 @@ mod tests {
             [5, 90, 7200, 47 * 3600, 49 * 3600].map(span),
             ["5s", "1m", "2h", "47h", "2d"]
         );
-        assert_eq!(bytes(1536 * 1048576), "1.5 GB");
+        assert_eq!(
+            [512, 4096, 38_200_000, 212_000_000, 999_600, 1_500_000_000].map(bytes),
+            ["512 B", "4.1 kB", "38 MB", "212 MB", "1.0 MB", "1.5 GB"]
+        );
     }
 
     #[test]
