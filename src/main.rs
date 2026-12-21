@@ -32,8 +32,14 @@ fn main() -> std::io::Result<()> {
                 return Ok(());
             }
             "--sudo" => sudo_mode = true,
-            a if a.starts_with('-') || unit.is_some() => {
+            a if a.starts_with('-') => {
                 eprintln!("services: no such option: {a} (see services --help)");
+                std::process::exit(2);
+            }
+            a if unit.is_some() => {
+                eprintln!(
+                    "services: one unit at a time, and {a} is a second (see services --help)"
+                );
                 std::process::exit(2);
             }
             a => unit = Some(a.to_string()),
