@@ -344,10 +344,22 @@ impl Screen for Log {
                 let Some((e, tally)) = self.at(sel) else {
                     return Flow::Continue;
                 };
-                let cmd = Cmd::new(["journalctl", "-n", "1", "-q", "--all", "-o", "json"]);
-                let mut cmd = cmd.sudo(self.sudo.on());
-                cmd.argv.push(format!("--cursor={}", e.cursor));
-                Flow::Push(Box::new(Text::entry(e, tally, cmd)))
+                let cursor = format!("--cursor={}", e.cursor);
+                let sudo = self.sudo.on();
+                // Every field, as a person asks for them.
+                let shown = Cmd::new(["journalctl", "-o", "verbose", "-n", "1", &cursor]);
+                let read = [
+                    "journalctl",
+                    "-n",
+                    "1",
+                    "-q",
+                    "--all",
+                    "-o",
+                    "json",
+                    &cursor,
+                ];
+                let read = Cmd::new(read).sudo(sudo);
+                Flow::Push(Box::new(Text::entry(e, tally, shown.sudo(sudo), read)))
             }
             Action::Open => match self.at(sel).and_then(|(e, _)| e.unit.clone()) {
                 Some((m, name)) if self.title.as_ref() != Some(&name) => {

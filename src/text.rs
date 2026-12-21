@@ -10,11 +10,17 @@ use tui_core::{Action, Flow, Pane, Row, Screen, Split, Tick};
 
 pub struct Text {
     title: String,
+    /// As a person would type it, for the footer.
     cmd: Option<Cmd>,
     /// Above what the command said.
     head: Vec<String>,
     body: Vec<String>,
     job: Option<Job<Vec<String>>>,
+    /// Opens on the last line, as a log does.
+    end: bool,
+    /// The rows, for the width they were cut to: cut again on every frame, a
+    /// long log took longer than a frame has.
+    cut: Option<(usize, Vec<Row>)>,
     copied: bool,
 }
 
@@ -26,15 +32,24 @@ impl Text {
             head: Vec::new(),
             body: lines,
             job: None,
+            end: false,
+            cut: None,
             copied: false,
         }
     }
 
-    fn of(title: String, cmd: Cmd, head: Vec<String>, read: fn(&Output) -> Vec<String>) -> Self {
-        let run = cmd.clone();
+    /// What `run` says, read by `read`. `shown` is the command named in the
+    /// footer.
+    fn of(
+        title: String,
+        shown: Cmd,
+        run: Cmd,
+        head: Vec<String>,
+        read: fn(&Output) -> Vec<String>,
+    ) -> Self {
         Self {
             title,
-            cmd: Some(cmd),
+            cmd: Some(shown),
             head,
             body: vec![colour(FAINT, "reading\u{2026}")],
             job: Some(Job::new(move || {
@@ -45,36 +60,45 @@ impl Text {
                     o.stderr.lines().map(|l| colour(RED, l)).collect()
                 }
             })),
+            end: false,
+            cut: None,
             copied: false,
         }
     }
 
     /// `systemctl cat`: the file, and every file that changes it.
     pub fn unit_file(name: &str, cmd: Cmd) -> Self {
-        Self::of(name.into(), cmd, Vec::new(), |o| {
+        Self::of(name.into(), cmd.clone(), cmd, Vec::new(), |o| {
             o.stdout.lines().map(unit_line).collect()
         })
     }
 
-    /// `podman logs`: what a container wrote, on its stdout and its stderr.
+    /// `podman logs`: what a container wrote, on its stdout and its stderr,
+    /// opened on the newest line.
     pub fn container_log(name: &str) -> Self {
         let cmd = crate::podman::logs_cmd(name, 2000);
-        Self::of(name.into(), cmd, Vec::new(), |o| {
+        let mut text = Self::of(name.into(), cmd.clone(), cmd, Vec::new(), |o| {
             let lines = crate::podman::lines(&o.stdout, &o.stderr);
             let date = lines.iter().any(|l| day(l.at) != day(now()));
             let mut out: Vec<String> = lines
                 .iter()
-                .map(|l| format!("{} {}", colour(FAINT, &clock(l.at, date)), l.text))
+                .map(|l| {
+                    let text = l.text.replace('\t', "    ");
+                    format!("{} {text}", colour(FAINT, &clock(l.at, date)))
+                })
                 .collect();
             if out.is_empty() {
                 out.push(colour(FAINT, "nothing in the log"));
             }
             out
-        })
+        });
+        text.end = true;
+        text
     }
 
-    /// A line of the log, whole, with everything the journal has about it.
-    pub fn entry(e: &Entry, tally: Option<&Tally>, cmd: Cmd) -> Self {
+    /// A line of the log, whole, with everything the journal has about it:
+    /// `read` asks for it as JSON, and `shown` as a person would.
+    pub fn entry(e: &Entry, tally: Option<&Tally>, shown: Cmd, read: Cmd) -> Self {
         let mut head = vec![
             format!("{DIM}{}{OFF}", clock(e.seconds(), true)),
             String::new(),
@@ -89,7 +113,7 @@ impl Text {
         }
         head.extend(e.message.lines().map(String::from));
         head.push(String::new());
-        Self::of(e.ident.clone(), cmd, head, |o| fields(&o.stdout))
+        Self::of(e.ident.clone(), shown, read, head, |o| fields(&o.stdout))
     }
 }
 
@@ -139,7 +163,13 @@ impl Screen for Text {
     fn rows(&mut self) -> Vec<Row> {
         let cols = tui_core::term::Terminal::size().map_or(80, |s| s.0);
         let cells = tui_core::app::full_label_cells(cols) as usize;
-        self.head
+        if let Some((at, rows)) = &self.cut {
+            if *at == cells {
+                return rows.clone();
+            }
+        }
+        let rows: Vec<Row> = self
+            .head
             .iter()
             .chain(&self.body)
             .flat_map(|l| {
@@ -153,7 +183,18 @@ impl Screen for Text {
                     .into_iter()
                     .map(move |p| Row::leaf(p).part_of(whole.clone()))
             })
-            .collect()
+            .collect();
+        self.cut = Some((cells, rows.clone()));
+        rows
+    }
+
+    fn initial_sel(&self) -> usize {
+        // tui-core puts the cursor on the last row there is.
+        if self.end {
+            usize::MAX
+        } else {
+            0
+        }
     }
 
     fn footer(&self) -> String {
@@ -188,7 +229,12 @@ impl Screen for Text {
             Some(lines) => {
                 self.body = lines.unwrap_or_default();
                 self.job = None;
-                Tick::Changed
+                self.cut = None;
+                // Retarget puts the cursor where `initial_sel` says, at the end.
+                match self.end {
+                    true => Tick::Retarget,
+                    false => Tick::Changed,
+                }
             }
         }
     }

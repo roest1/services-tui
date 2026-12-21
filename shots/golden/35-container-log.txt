@@ -1,0 +1,32 @@
+scraper
+   11:45:00 fetching 412 pages
+   11:45:59 Traceback (most recent call last):
+   11:45:59   File "/app/scrape.py", line 88, in fetch
+   11:45:59 requests.exceptions.ConnectionError: Max retries exceeded
+ [ 11:46:00 giving up after 3 tries ]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ $ podman logs --timestamps --tail 2000 scraper
+ / find · y copy the command · - back · ctrl-c quit

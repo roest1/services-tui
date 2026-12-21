@@ -5,6 +5,10 @@ wait ingest
 keys ggkllj
 wait Traceback
 shot 31-podman
+keys <cr>
+wait giving up
+shot 35-container-log
+keys -
 keys /cache<cr>
 wait ▂▂▂
 shot 32-container-stats
