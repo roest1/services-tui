@@ -74,6 +74,8 @@ case "$*" in
 	ns=$(($(date +%s%N) / 100 * 12))
 	printf '[{"id":"0cac0cac0cac","name":"cache","cpu_time":"%d.%09ds","mem_usage":"38.2MB / 16.5GB","block_io":"4.1MB / 120kB","pids":"5"}]\n' \
 		$((ns / 1000000000)) $((ns % 1000000000)) ;;
+"stats --no-stream --format json db")
+	echo '[{"id":"0db0db0d0db0","name":"db","cpu_time":"41.5s","mem_usage":"96.4MB / 16.5GB","block_io":"61MB / 212MB","pids":"9"}]' ;;
 "stop cache") touch "$stopped" ;;
 *) echo "podman $asked: not made up" | tee -a "${GH_MISSED:-/dev/null}" >&2 && exit 1 ;;
 esac

@@ -21,6 +21,8 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 SHOTS_HTML_ONLY=1 "$core/shots/run" "$app" "$out" >/dev/null
 rm -f "$out"/*.html "$out"/*.calls
+# A file the screen names is in the runner's HOME, which moves with TMPDIR.
+sed -i "s|${TMPDIR:-/tmp}/tui-shots/home|~|g" "$out"/*.txt
 
 golden=$app/shots/golden
 if [ -n "$update" ]; then
