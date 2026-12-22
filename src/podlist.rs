@@ -293,12 +293,18 @@ impl Screen for PodList {
         } else {
             format!("$ {}", self.cmd().shown())
         };
-        let file = match self.container(self.sel) {
+        let c = self.container(self.sel);
+        let file = match c {
             Some(c) if c.unit.is_some() => " \u{b7} c its unit's file",
             _ => "",
         };
+        // Only a system unit needs root: podman itself never does.
+        let sudo = match c {
+            Some(c) if c.system_unit => " \u{b7} S sudo",
+            _ => "",
+        };
         format!(
-            "{head}\nenter log \u{b7} a act \u{b7} r restart{file} \u{b7} y copy the command \u{b7} / find"
+            "{head}\nenter log \u{b7} a act \u{b7} r restart{file} \u{b7} y copy the command \u{b7} / find{sudo}"
         )
     }
 
@@ -421,6 +427,9 @@ impl Screen for PodList {
             if open == self.closed.contains(&g) {
                 return Flow::Dirty;
             }
+        }
+        if action == Action::Key('S') {
+            return self.sudo.toggle();
         }
         if action == Action::Key('y') {
             copy(&self.cmd().shown());
