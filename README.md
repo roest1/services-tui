@@ -14,7 +14,9 @@
 
 ![The log tab: every error since the machine started, each one once, with how often it was said](docs/media/journal.png)
 
-![Before stopping a service: the command, and what it does](docs/media/act.png)
+![Before stopping a service: what it does, and the command in the corner, amber because enter runs it](docs/media/act.png)
+
+![The podman tab: a container that failed, why, and the end of its log](docs/media/podman.png)
 
 ## Sudo mode
 
