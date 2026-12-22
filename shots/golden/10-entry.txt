@@ -28,5 +28,5 @@ ingest
 
 
 
- $ sudo journalctl -o verbose -n 1 --cursor=c8-3
- / find · y copy the command · - back · ctrl-c quit
+
+ / filter · y copy · - back · ctrl-c quit                       │  $ sudo journalctl -o verbose -n 1 --cursor=c8-3

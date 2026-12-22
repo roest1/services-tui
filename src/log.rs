@@ -2,14 +2,14 @@
 
 use crate::act::Act;
 use crate::cmd::{Cmd, Manager};
-use crate::draw::{clock, colour, copy, day, now, thousands, DIM, FAINT, GRY, OFF, RED, YEL};
+use crate::draw::{clock, colour, day, now, thousands, DIM, FAINT, GRY, OFF, RED, YEL};
 use crate::journal::{Counts, Entry, Filter, From, Stream, Tally, LINES, PRIORITIES, SINCES};
 use crate::sudo::Sudo;
 use crate::text::Text;
 use crate::units;
 use std::time::{Duration, Instant};
 use tui_core::width::{pad, truncate};
-use tui_core::{Action, Flow, Pane, Row, Screen, Split, Tick};
+use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Split, Tick};
 
 /// How often new lines are drawn. The loop reads no key while a screen keeps
 /// saying it has changed.
@@ -41,7 +41,6 @@ pub struct Log {
     sel: usize,
     rows: usize,
     asked: Option<Asked>,
-    copied: bool,
 }
 
 impl Log {
@@ -75,7 +74,6 @@ impl Log {
             sel: 0,
             rows: 0,
             asked: None,
-            copied: false,
         }
     }
 
@@ -93,7 +91,6 @@ impl Log {
         self.drawn = None;
         self.waiting = false;
         self.settled = false;
-        self.copied = false;
         self.rows = 0;
         self.sel = 0;
         Flow::Retarget
@@ -319,19 +316,18 @@ impl Screen for Log {
         self.sel = sel;
     }
 
+    fn command(&self) -> Option<CommandLine> {
+        Some(self.cmd().line())
+    }
+
     fn footer(&self) -> String {
-        let head = if self.copied {
-            "copied".into()
-        } else {
-            format!("$ {}", self.cmd().shown())
-        };
         let count = if self.filter.counted {
             "o each line"
         } else {
             "o count repeats"
         };
         format!(
-            "{head}\nenter whole line \u{b7} {count} \u{b7} p priority \u{b7} b boot \u{b7} t since \u{b7} h all filters \u{b7} / find\nl this unit's log \u{b7} a act on it \u{b7} y copy the command \u{b7} S sudo"
+            "enter whole line \u{b7} {count} \u{b7} p priority \u{b7} b boot \u{b7} t since \u{b7} h all filters\nl this unit's log \u{b7} a act on it \u{b7} S sudo"
         )
     }
 
@@ -372,11 +368,6 @@ impl Screen for Log {
                 Some((m, name)) => Flow::Push(Box::new(Act::new(m, &name, None, &self.sudo))),
                 None => Flow::Continue,
             },
-            Action::Key('y') => {
-                copy(&self.cmd().shown());
-                self.copied = true;
-                Flow::Dirty
-            }
             // The log is asked for again by `tick`, which sees the change.
             Action::Key('S') => self.sudo.toggle(),
             Action::Key(c) => match "opbtusmf".find(c) {

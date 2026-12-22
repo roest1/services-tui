@@ -8,16 +8,17 @@
    [ ○ ingest ]          │at boot  yes, enabled
                          │file     /etc/systemd/system/ingest.service
    ▾ running           6 │
-     ● NetworkManager    │11:59:22 cannot open /etc/ingest.toml: Permission denied
-     ● chronyd           │11:59:23 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
-     ● crond             │11:59:24 ingest.service: Scheduled restart job, restart counter is at 20163.
-     ● rsyslog           │11:59:28 cannot open /etc/ingest.toml: Permission denied
-     ● sshd              │11:59:29 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
-     ● systemd-journald  │11:59:30 ingest.service: Scheduled restart job, restart counter is at 20164.
-                         │11:59:34 cannot open /etc/ingest.toml: Permission denied
-   ▾ not running       2 │11:59:35 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
-     ○ debug-shell       │11:59:36 ingest.service: Scheduled restart job, restart counter is at 20165.
-     ○ kdump             │11:59:40 cannot open /etc/ingest.toml: Permission denied
+     ● NetworkManager    │11:59:18 ingest.service: Scheduled restart job, restart counter is at 20162.
+     ● chronyd           │11:59:22 cannot open /etc/ingest.toml: Permission denied
+     ● crond             │11:59:23 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+     ● rsyslog           │11:59:24 ingest.service: Scheduled restart job, restart counter is at 20163.
+     ● sshd              │11:59:28 cannot open /etc/ingest.toml: Permission denied
+     ● systemd-journald  │11:59:29 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+                         │11:59:30 ingest.service: Scheduled restart job, restart counter is at 20164.
+   ▾ not running       2 │11:59:34 cannot open /etc/ingest.toml: Permission denied
+     ○ debug-shell       │11:59:35 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
+     ○ kdump             │11:59:36 ingest.service: Scheduled restart job, restart counter is at 20165.
+                         │11:59:40 cannot open /etc/ingest.toml: Permission denied
                          │11:59:41 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
                          │11:59:42 ingest.service: Scheduled restart job, restart counter is at 20166.
                          │11:59:46 cannot open /etc/ingest.toml: Permission denied
@@ -26,7 +27,6 @@
                          │11:59:52 cannot open /etc/ingest.toml: Permission denied
                          │11:59:53 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
                          │11:59:54 ingest.service: Scheduled restart job, restart counter is at 20168.
- $ systemctl status ingest
- enter log · a act · r restart · c its file · y copy the command · / find
- t service · u system and user · S sudo
- k at the top row reaches the tabs · < collapse · ctrl-c quit
+ enter log · a act · r restart · c its file · t service         │
+ u system and user · S sudo · k at the top row reaches the tabs │  $ systemctl status ingest
+ / filter · y copy · < collapse · ctrl-c quit                   │

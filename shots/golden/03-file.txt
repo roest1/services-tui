@@ -28,5 +28,5 @@ ingest.service
 
 
 
- $ systemctl cat ingest.service
- / find · y copy the command · - back · ctrl-c quit
+
+ / filter · y copy · - back · ctrl-c quit                       │  $ systemctl cat ingest.service

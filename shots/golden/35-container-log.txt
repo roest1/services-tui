@@ -28,5 +28,5 @@ scraper
 
 
 
- $ podman logs --timestamps --tail 2000 scraper
- / find · y copy the command · - back · ctrl-c quit
+
+ / filter · y copy · - back · ctrl-c quit                       │  $ podman logs --timestamps --tail 2000 scraper

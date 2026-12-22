@@ -28,5 +28,5 @@ ingest.service
                         │
                         │
                         │
-                        │
- enter does what the row says · < collapse · - back · ctrl-c quit
+ enter does what the row says · / filter · y copy · < collapse  │  $ systemctl status ingest.service
+ - back · ctrl-c quit                                           │

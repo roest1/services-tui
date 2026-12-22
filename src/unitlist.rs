@@ -4,8 +4,8 @@
 use crate::act::{Act, Verb};
 use crate::cmd::{Cmd, Job, Manager};
 use crate::draw::{
-    bytes, clock, colour, copy, day, now, span, thousands, wrapped, BLU, BOLD, DIM, FAINT, GRN,
-    GRY, OFF, RED, YEL,
+    bytes, clock, colour, day, now, span, thousands, wrapped, BLU, BOLD, DIM, FAINT, GRN, GRY, OFF,
+    RED, YEL,
 };
 use crate::journal::{entry, Entry};
 use crate::log::Log;
@@ -15,7 +15,7 @@ use crate::text::Text;
 use crate::units::{props_of, snapshot, unix, Files, Group, Key, Kind, Snapshot, Unit};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
+use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Tick};
 
 const EACH: Duration = Duration::from_secs(3);
 /// Unit files change when somebody changes them, and take longer to list.
@@ -62,7 +62,6 @@ pub struct UnitList {
     reading: Option<(Key, String, Job<Detail>)>,
     restarts: HashMap<Key, (u64, Option<Instant>)>,
     watch: Watch<Key>,
-    copied: bool,
 }
 
 impl UnitList {
@@ -86,7 +85,6 @@ impl UnitList {
             reading: None,
             restarts: HashMap::new(),
             watch: Watch::default(),
-            copied: false,
         }
     }
 
@@ -137,7 +135,6 @@ impl UnitList {
         self.on = None;
         self.head = None;
         self.sel = 0;
-        self.copied = false;
         Flow::Retarget
     }
 
@@ -391,17 +388,15 @@ impl Screen for UnitList {
         };
         let key = self.unit(sel).map(Unit::key);
         if key != self.on.as_ref().map(|o| o.0.clone()) {
-            self.copied = false;
             self.on = key.map(|k| (k, Instant::now()));
         }
     }
 
+    fn command(&self) -> Option<CommandLine> {
+        Some(self.cmd().line())
+    }
+
     fn footer(&self) -> String {
-        let head = if self.copied {
-            "copied".into()
-        } else {
-            format!("$ {}", self.cmd().shown())
-        };
         let who = match self.managers[..] {
             [Manager::System] => "system only",
             [Manager::User] => "user only",
@@ -412,7 +407,7 @@ impl Screen for UnitList {
             k => k.types(),
         };
         format!(
-            "{head}\nenter log \u{b7} a act \u{b7} r restart \u{b7} c its file \u{b7} y copy the command \u{b7} / find\nt {kind} \u{b7} u {who} \u{b7} S sudo"
+            "enter log \u{b7} a act \u{b7} r restart \u{b7} c its file\nt {kind} \u{b7} u {who} \u{b7} S sudo"
         )
     }
 
@@ -587,11 +582,6 @@ impl Screen for UnitList {
                 return self.afresh();
             }
             Action::Key('S') => return self.sudo.toggle(),
-            Action::Key('y') => {
-                copy(&self.cmd().shown());
-                self.copied = true;
-                return Flow::Dirty;
-            }
             _ => {}
         }
         let Some(u) = self.unit(sel) else {

@@ -284,7 +284,6 @@ dependencies = [
 name = "services"
 version = "0.1.0"
 dependencies = [
- "base64",
  "libc",
  "serde_json",
  "tui-core",
@@ -352,7 +351,7 @@ dependencies = [
 [[package]]
 name = "tui-core"
 version = "0.1.0"
-source = "git+https://github.com/roest1/tui-core?branch=main#087cf7c9bf336f8a507de5502f5e2770a1e97562"
+source = "git+https://github.com/roest1/tui-core?branch=main#21cab3368568329c28d24cb102c91fc320bd513a"
 dependencies = [
  "base64",
  "crossterm",

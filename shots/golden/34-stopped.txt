@@ -28,5 +28,5 @@ cache
                         │
                         │
                         │
-                        │
- enter does what the row says · < collapse · - back · ctrl-c quit
+ enter does what the row says · / filter · y copy · < collapse  │  $ podman inspect cache
+ - back · ctrl-c quit                                           │
