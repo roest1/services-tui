@@ -33,7 +33,7 @@ The list of units is never read with sudo, and a log is one `sudo` call for as l
 | --- | --- |
 | `enter` | a unit's or container's log; on a log line, all of it |
 | `a`, `r` | act on a unit or container; the same, with restart chosen |
-| `c` | its file, and every file that changes it; on a container, its unit's |
+| `c` | its file, and every file that changes it; on a container, its unit's. A unit Quadlet made shows its `.container` first |
 | `t`, `u` | services, timers, sockets or all; system, user or both |
 | `o` | in a log: each line, or repeats counted |
 | `p` `b` `t` `u` `s` `m` `f` | in a log: priority, boot, since, unit, grep, from, follow |
