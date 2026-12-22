@@ -267,11 +267,8 @@ mod tests {
 
     #[test]
     fn a_generated_unit_names_its_source() {
-        let cat = "# /run/user/1000/systemd/generator/web.service\n[Unit]\nSourcePath=/home/a/.config/containers/systemd/web.container\n";
-        assert_eq!(
-            source(cat),
-            Some("/home/a/.config/containers/systemd/web.container")
-        );
+        let cat = "# /run/user/1000/systemd/generator/web.service\n[Unit]\nSourcePath=/etc/containers/systemd/web.container\n";
+        assert_eq!(source(cat), Some("/etc/containers/systemd/web.container"));
         assert_eq!(source("[Unit]\nDescription=Web\n"), None);
     }
     use tui_core::width::unstyled;
