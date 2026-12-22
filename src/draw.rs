@@ -1,5 +1,7 @@
 //! Colors, times and wrapping.
 
+use tui_core::width::char_width;
+#[cfg(test)]
 use tui_core::width::width;
 
 pub const OFF: &str = "\x1b[0m";
@@ -50,16 +52,29 @@ pub fn thousands(n: u64) -> String {
     out
 }
 
+/// `512 B`, `4.1 kB`, `48 MB`: powers of 1000, which is what the names mean
+/// and how `podman` writes them. `systemctl status` writes powers of 1024, so
+/// its `46.0M` is `48 MB` here.
 pub fn bytes(n: u64) -> String {
-    match n as f64 / 1048576.0 {
-        m if m >= 1024.0 => format!("{:.1} GB", m / 1024.0),
-        m if m >= 10.0 => format!("{m:.0} MB"),
-        m => format!("{m:.1} MB"),
+    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut unit = 0;
+    // 999.5 and up would be written as 1000 of this unit.
+    while v >= 999.5 && unit < UNITS.len() - 1 {
+        v /= 1000.0;
+        unit += 1;
+    }
+    match (unit, v) {
+        (0, _) => format!("{n} B"),
+        (_, v) if v < 9.95 => format!("{v:.1} {}", UNITS[unit]),
+        (_, v) => format!("{v:.0} {}", UNITS[unit]),
     }
 }
 
 fn local(at: i64) -> libc::tm {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // `time_t` is 32 bits on some machines, where 2038 and later cannot be said.
+    let at = at as libc::time_t;
     unsafe { libc::localtime_r(&at, &mut tm) };
     tm
 }
@@ -86,32 +101,101 @@ pub fn clock(at: i64, date: bool) -> String {
 }
 
 /// `text` in lines of at most `cells`, broken at spaces where there are any.
+/// A color that is on where a line breaks is ended there and taken up again
+/// on the next line, so each line can be drawn alone.
 pub fn wrapped(text: &str, cells: usize) -> Vec<String> {
     let cells = cells.max(8);
     let mut out = Vec::new();
     for line in text.lines() {
-        let mut now = String::new();
-        for word in line.split_inclusive(' ') {
-            if width(&now) + width(word.trim_end()) > cells && !now.trim().is_empty() {
-                out.push(std::mem::take(&mut now));
-            }
-            now.push_str(word);
-            while width(&now) > cells {
-                let mut cut = String::new();
-                let mut rest = now.chars();
-                while width(&cut) < cells {
-                    match rest.next() {
-                        Some(c) => cut.push(c),
-                        None => break,
-                    }
-                }
-                out.push(cut);
-                now = rest.collect();
-            }
-        }
-        out.push(now);
+        Wrap::new(cells, &mut out).line(line);
     }
     out
+}
+
+/// One line of `wrapped` being cut. Cells are counted as they are added, and
+/// never by measuring the line again: a crash report on one line is long.
+struct Wrap<'a> {
+    cells: usize,
+    out: &'a mut Vec<String>,
+    now: String,
+    used: usize,
+    /// `now` has more than spaces in it.
+    seen: bool,
+    /// The colors in effect, as the escapes that turned them on.
+    style: String,
+}
+
+impl<'a> Wrap<'a> {
+    fn new(cells: usize, out: &'a mut Vec<String>) -> Self {
+        Self {
+            cells,
+            out,
+            now: String::new(),
+            used: 0,
+            seen: false,
+            style: String::new(),
+        }
+    }
+
+    fn line(mut self, line: &str) {
+        for word in line.split_inclusive(' ') {
+            if self.seen && self.used + visible(word.trim_end()) > self.cells {
+                self.cut();
+            }
+            let mut chars = word.chars();
+            while let Some(c) = chars.next() {
+                if c == '\x1b' {
+                    self.escape(c, &mut chars);
+                    continue;
+                }
+                let w = char_width(c);
+                // A word longer than the line, or a wide character that would
+                // stick out by one.
+                if self.used + w > self.cells && self.used > 0 {
+                    self.cut();
+                }
+                self.now.push(c);
+                self.used += w;
+                self.seen |= c != ' ';
+            }
+        }
+        self.out.push(self.now);
+    }
+
+    /// Up to and including the first letter, which is how tui-core reads one.
+    fn escape(&mut self, first: char, chars: &mut std::str::Chars) {
+        let mut esc = String::from(first);
+        for e in chars.by_ref() {
+            esc.push(e);
+            if e.is_ascii_alphabetic() {
+                break;
+            }
+        }
+        if esc.ends_with('m') {
+            match esc.as_str() {
+                OFF | "\x1b[m" => self.style.clear(),
+                e if e.starts_with("\x1b[0;") => self.style = esc.clone(),
+                _ => self.style.push_str(&esc),
+            }
+        }
+        self.now.push_str(&esc);
+    }
+
+    fn cut(&mut self) {
+        let mut line = std::mem::take(&mut self.now);
+        if !self.style.is_empty() {
+            line.push_str(OFF);
+        }
+        self.out.push(line);
+        self.now.push_str(&self.style);
+        self.used = 0;
+        self.seen = false;
+    }
+}
+
+/// Cells, without the escapes.
+fn visible(s: &str) -> usize {
+    tui_core::width::unstyled(s).chars().map(char_width).sum()
 }
 
 /// Hand `text` to the terminal's clipboard. It works over ssh, because it is
@@ -128,6 +212,7 @@ pub fn copy(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tui_core::width::unstyled;
 
     #[test]
     fn numbers_read_as_people_write_them() {
@@ -139,7 +224,10 @@ mod tests {
             [5, 90, 7200, 47 * 3600, 49 * 3600].map(span),
             ["5s", "1m", "2h", "47h", "2d"]
         );
-        assert_eq!(bytes(1536 * 1048576), "1.5 GB");
+        assert_eq!(
+            [512, 4096, 38_200_000, 212_000_000, 999_600, 1_500_000_000].map(bytes),
+            ["512 B", "4.1 kB", "38 MB", "212 MB", "1.0 MB", "1.5 GB"]
+        );
     }
 
     #[test]
@@ -149,5 +237,22 @@ mod tests {
         assert!(lines.iter().all(|l| width(l.trim_end()) <= 12), "{lines:?}");
         assert_eq!(lines.concat(), text);
         assert_eq!(wrapped("one\n\ntwo", 20), ["one", "", "two"]);
+        // Wide characters are two cells, and do not stick out past the edge.
+        let wide = wrapped(&"\u{1f600}".repeat(9), 9);
+        assert!(wide.iter().all(|l| width(l) <= 9), "{wide:?}");
+    }
+
+    #[test]
+    fn a_color_carries_on_to_the_next_line() {
+        let text = format!("plain {} plain", colour(RED, "red words that wrap"));
+        let lines = wrapped(&text, 10);
+        let plain: Vec<String> = lines.iter().map(|l| unstyled(l).into_owned()).collect();
+        assert_eq!(plain.concat(), unstyled(&text));
+        assert_eq!(plain, ["plain red ", "words that", " wrap ", "plain"]);
+        let on = "\x1b[38;5;203m";
+        assert!(lines[0].ends_with(OFF) && lines[1].starts_with(on) && lines[1].ends_with(OFF));
+        assert!(lines[2].starts_with(on) && lines[2].ends_with(&format!("{OFF} ")));
+        // Off by the end of the colored words: nothing to take up again.
+        assert!(!lines[3].contains(on));
     }
 }

@@ -9,6 +9,7 @@ use crate::draw::{
 };
 use crate::journal::{entry, Entry};
 use crate::log::Log;
+use crate::stats::{self, Watch};
 use crate::sudo::Sudo;
 use crate::text::Text;
 use crate::units::{props_of, snapshot, unix, Files, Group, Key, Kind, Snapshot, Unit};
@@ -53,11 +54,14 @@ pub struct UnitList {
     lines: Vec<Line>,
     /// What the cursor is on, and since when.
     on: Option<(Key, Instant)>,
+    /// The group whose name the cursor is on, so a refresh leaves it there.
+    head: Option<Group>,
     sel: usize,
     /// The state it was read in goes with it: another one is another answer.
     detail: Option<(Key, String, Detail, Instant)>,
     reading: Option<(Key, String, Job<Detail>)>,
     restarts: HashMap<Key, (u64, Option<Instant>)>,
+    watch: Watch<Key>,
     copied: bool,
 }
 
@@ -76,10 +80,12 @@ impl UnitList {
             closed: HashSet::new(),
             lines: Vec::new(),
             on: None,
+            head: None,
             sel: 0,
             detail: None,
             reading: None,
             restarts: HashMap::new(),
+            watch: Watch::default(),
             copied: false,
         }
     }
@@ -129,6 +135,7 @@ impl UnitList {
         self.job = None;
         self.units.clear();
         self.on = None;
+        self.head = None;
         self.sel = 0;
         self.copied = false;
         Flow::Retarget
@@ -177,6 +184,11 @@ impl UnitList {
     /// Read what is known about the unit under the cursor, once the cursor has
     /// come to rest on it.
     fn read(&mut self) -> bool {
+        let on = self.on.as_ref().map(|o| &o.0);
+        // The cursor has moved on: its answer is not waited for.
+        if self.reading.as_ref().is_some_and(|r| Some(&r.0) != on) {
+            self.reading = None;
+        }
         if let Some((key, state, job)) = &self.reading {
             if let Some(d) = job.take() {
                 let d = d.unwrap_or_default();
@@ -205,13 +217,25 @@ impl UnitList {
         }
         false
     }
+
+    /// What to read its use of the machine with: only one that is running, once
+    /// the cursor rests on it. Never with sudo, so it may be on a timer.
+    fn watched(&self) -> Option<(Key, Cmd)> {
+        let (key, since) = self.on.as_ref()?;
+        let u = self.units.iter().find(|u| &u.key() == key)?;
+        // `active (exited)` is a oneshot that ran: nothing is running.
+        let up = matches!(u.active.as_str(), "active" | "reloading" | "deactivating")
+            && u.sub != "exited";
+        (up && since.elapsed() >= REST).then(|| (key.clone(), stats::unit_cmd(key.0, &key.1)))
+    }
 }
 
 /// Whether systemd keeps starting this one again, by the count it had the last
-/// time and when that last rose. A loop is up for a moment between two tries,
-/// and one that was stopped is over at once.
+/// time and when that last rose, or when it was last seen waiting to be started
+/// again. A loop is up for a moment between two tries, and one that was
+/// stopped is over at once.
 fn loops(u: &Unit, seen: &mut (u64, Option<Instant>)) -> bool {
-    if u.restarts > seen.0 {
+    if u.restarts > seen.0 || u.sub.starts_with("auto-restart") {
         seen.1 = Some(Instant::now());
     }
     seen.0 = u.restarts;
@@ -240,6 +264,8 @@ fn detail((manager, name): &Key, sudo: bool) -> Detail {
         "-u"
     };
     let n = TAIL.to_string();
+    // As root, `--user-unit` would match root's units and not yours.
+    let sudo = sudo && *manager == Manager::System;
     let log = Cmd::new([
         "journalctl",
         "-q",
@@ -344,16 +370,25 @@ impl Screen for UnitList {
             _ => false,
         };
         let first = |l: &Line| matches!(l, Line::Unit(_));
+        let head = |l: &Line| self.head.is_some_and(|g| *l == Line::Head(g));
         let at = self.lines.iter().position(is);
         match &self.on {
             // It went, or its group was closed.
             Some(_) => at.unwrap_or(self.sel),
-            None => self.lines.iter().position(first).unwrap_or(0),
+            None => self
+                .lines
+                .iter()
+                .position(head)
+                .unwrap_or_else(|| self.lines.iter().position(first).unwrap_or(0)),
         }
     }
 
     fn focus(&mut self, sel: usize) {
         self.sel = sel;
+        self.head = match self.lines.get(sel) {
+            Some(Line::Head(g)) => Some(*g),
+            _ => None,
+        };
         let key = self.unit(sel).map(Unit::key);
         if key != self.on.as_ref().map(|o| o.0.clone()) {
             self.copied = false;
@@ -445,14 +480,24 @@ impl Screen for UnitList {
                 .ok()
                 .filter(|&n| n > 0 && n < u64::MAX)
         };
+        let used = self
+            .watch
+            .of(&u.key())
+            .and_then(|h| h.last().map(|s| (h, s)));
+        let tasks = used.map_or(number("TasksCurrent"), |(_, s)| s.tasks);
         let mut uses = Vec::new();
         uses.extend(number("MainPID").map(|n| format!("pid {n}")));
-        uses.extend(number("MemoryCurrent").map(bytes));
-        uses.extend(number("TasksCurrent").map(|n| match n {
+        if used.is_none() {
+            uses.extend(number("MemoryCurrent").map(bytes));
+        }
+        uses.extend(tasks.map(|n| match n {
             1 => "1 task".into(),
             n => format!("{n} tasks"),
         }));
         fact("uses", uses.join(", "));
+        for (name, value) in used.map(|(h, _)| h.lines(cells)).unwrap_or_default() {
+            fact(name, value);
+        }
         if !u.user {
             fact(
                 "runs as",
@@ -553,6 +598,15 @@ impl Screen for UnitList {
             return Flow::Continue;
         };
         let (m, name) = u.key();
+        if matches!(action, Action::Key('a' | 'r')) {
+            // What is done there changes what it says, also where its state
+            // does not, as `enable` or `daemon-reload`. Shown until read again.
+            if let Some(d) = self.detail.as_mut().filter(|d| d.0 == (m, name.clone())) {
+                d.1.clear();
+            }
+            // One on its way was asked before, and would be taken as the answer.
+            self.reading = None;
+        }
         match action {
             Action::Activate => {
                 Flow::Push(Box::new(Log::of_unit(Some(m), &name, self.sudo.clone())))
@@ -590,14 +644,24 @@ impl Screen for UnitList {
             }
             self.asked = Some(Instant::now());
             let (m, kind, files) = (self.managers.clone(), self.kind, self.files.clone());
-            self.job = Some(Job::new(move || snapshot(&m, kind, files, afresh)));
+            // Their count is asked for while they run, so a loop of a packaged
+            // service is seen the next time it rises and not only by chance.
+            let looping: HashSet<Key> = (self.restarts.iter())
+                .filter(|(_, seen)| seen.1.is_some_and(|t| t.elapsed() < LOOPS))
+                .map(|(k, _)| k.clone())
+                .collect();
+            self.job = Some(Job::new(move || {
+                snapshot(&m, kind, files, afresh, &looping)
+            }));
         }
-        if self.read() {
+        let watched = self.watched();
+        if self.watch.tick(watched, stats::of_unit) | self.read() {
             return Tick::Changed;
         }
         // Often only while an answer is on its way, or the cursor has just moved.
         let soon = self.job.is_some()
             || self.reading.is_some()
+            || self.watch.busy()
             || self.on.as_ref().is_some_and(|o| o.1.elapsed() <= REST);
         Tick::Wake(Duration::from_millis(if soon { 60 } else { 600 }))
     }
@@ -638,6 +702,13 @@ mod tests {
         assert!(!loops(&at("inactive", 0), &mut seen));
         // Started by hand after that, which is no restart.
         assert!(!loops(&at("active", 0), &mut seen));
+        // Caught waiting to be started again, with a count not asked for yet.
+        let waiting = Unit {
+            sub: "auto-restart".into(),
+            ..at("activating", 0)
+        };
+        assert!(loops(&waiting, &mut seen));
+        assert!(loops(&at("active", 0), &mut seen));
     }
 
     #[test]

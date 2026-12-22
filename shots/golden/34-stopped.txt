@@ -1,0 +1,32 @@
+cache
+ [ back ]               │Exited (0) 1 second ago
+   start                │
+   see its log          │$ podman stop cache
+                        │Done.
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ enter does what the row says · < collapse · - back · ctrl-c quit

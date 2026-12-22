@@ -1,4 +1,4 @@
- lighthouse  [ systemctl ]  journalctl
+ lighthouse  [ systemctl ]  journalctl  podman
 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
    ▾ failing           2 │ingest.service
      ✗ backup        12h │Reads the sensors

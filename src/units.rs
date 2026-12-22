@@ -135,8 +135,15 @@ pub struct Snapshot {
 }
 
 /// Everything, from every manager in `managers`. `files` is the last answer, to
-/// be used again unless `afresh`.
-pub fn snapshot(managers: &[Manager], kind: Kind, mut files: Files, afresh: bool) -> Snapshot {
+/// be used again unless `afresh`. `looping` are units whose count of restarts
+/// is asked for, whatever their row says.
+pub fn snapshot(
+    managers: &[Manager],
+    kind: Kind,
+    mut files: Files,
+    afresh: bool,
+    looping: &HashSet<Key>,
+) -> Snapshot {
     let afresh = afresh || files.kind != Some(kind);
     if afresh {
         files.states.clear();
@@ -166,7 +173,7 @@ pub fn snapshot(managers: &[Manager], kind: Kind, mut files: Files, afresh: bool
             let o = Cmd::systemctl(m, ["list-timers", "--all", "-o", "json"]).run();
             with_timers(&mut units, &o.stdout);
         }
-        with_history(&mut units, m);
+        with_history(&mut units, m, looping);
         out.units.extend(units);
     }
     out.files = files;
@@ -230,19 +237,31 @@ pub fn merged(
     for u in &mut units {
         u.user = manager == Manager::User;
         u.file_state = files.get(&u.key()).cloned().unwrap_or_default();
-        u.local = mine.contains(&u.name);
+        u.local = mine.contains(&u.name) || template(&u.name).is_some_and(|t| mine.contains(&t));
         u.looping = u.sub.starts_with("auto-restart");
     }
     units
+}
+
+/// Where packages put unit files: what is in them is not yours.
+const PACKAGED: [&str; 4] = ["/usr/lib", "/usr/share", "/lib", "/var/lib/flatpak"];
+
+fn packaged(p: &Path) -> bool {
+    PACKAGED.iter().any(|d| p.starts_with(d))
+}
+
+/// `worker@.service` for `worker@1.service`: the file an instance is made from.
+fn template(name: &str) -> Option<String> {
+    let (head, rest) = name.split_once('@')?;
+    let (instance, kind) = rest.rsplit_once('.')?;
+    (!instance.is_empty()).then(|| format!("{head}@.{kind}"))
 }
 
 /// The folders of systemd's own search path that a person's files are in. Asked
 /// of systemd, so a machine that keeps them elsewhere is read right.
 pub fn yours(unit_path: &str) -> Vec<String> {
     let theirs = |d: &str| {
-        ["/usr/lib/", "/usr/share/", "/lib/", "/var/lib/flatpak/"]
-            .iter()
-            .any(|p| d.starts_with(p))
+        packaged(Path::new(d))
             // Made by a running program, and the desktop's autostart entries.
             || ["/transient", "/generator.late", ".control", ".attached"]
                 .iter()
@@ -262,9 +281,10 @@ pub fn in_dirs(dirs: &[String]) -> HashSet<String> {
     let mut out = HashSet::new();
     for entry in dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()) {
         for e in entry.flatten() {
-            let packaged = |p: &Path| p.starts_with("/usr/lib") || p.starts_with("/dev");
+            // `/lib` too, where it is not a link to `/usr/lib`.
+            let theirs = |p: &Path| packaged(p) || p.starts_with("/dev");
             let file = std::fs::canonicalize(e.path());
-            if file.is_ok_and(|p| p.is_file() && !packaged(&p)) {
+            if file.is_ok_and(|p| p.is_file() && !theirs(&p)) {
                 out.insert(e.file_name().to_string_lossy().into_owned());
             }
         }
@@ -287,12 +307,16 @@ pub fn with_timers(units: &mut [Unit], json: &str) {
     }
 }
 
-/// How long and how often, for the units whose row says so. Not for all of
-/// them: a machine's 230 services took systemd most of a second.
-fn with_history(units: &mut [Unit], manager: Manager) {
+/// How long and how often, for the units whose row says so, and those in
+/// `looping`. Not for all of them: a machine's 230 services took systemd most
+/// of a second.
+fn with_history(units: &mut [Unit], manager: Manager, looping: &HashSet<Key>) {
     let names: Vec<String> = units
         .iter()
-        .filter(|u| u.active != "inactive" && matches!(u.group(), Group::Failing | Group::Local))
+        .filter(|u| {
+            let shown = matches!(u.group(), Group::Failing | Group::Local);
+            u.active != "inactive" && (shown || looping.contains(&u.key()))
+        })
         .map(|u| u.name.clone())
         .collect();
     if names.is_empty() {
@@ -372,6 +396,18 @@ mod tests {
     }
 
     #[test]
+    fn an_instance_of_your_template_is_yours() {
+        let json = r#"[{"unit":"worker@1.service","load":"loaded","active":"active","sub":"running"},
+                       {"unit":"getty@tty1.service","load":"loaded","active":"active","sub":"running"}]"#;
+        let mine = HashSet::from(["worker@.service".to_string()]);
+        let units = merged(json, Manager::System, &HashMap::new(), &mine);
+        let groups: Vec<Group> = units.iter().map(Unit::group).collect();
+        assert_eq!(groups, [Group::Local, Group::Running]);
+        assert_eq!(template("web.service"), None);
+        assert_eq!(template("@.service"), None);
+    }
+
+    #[test]
     fn another_managers_files_are_not_this_ones() {
         let units = merged("[]", Manager::User, &files(), &HashSet::new());
         assert!(units.is_empty());
@@ -406,6 +442,8 @@ mod tests {
         let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, dir.join(name)).unwrap();
         link("/dev/null", "masked.service");
         link("/usr/lib/os-release", "packaged.service");
+        assert!(packaged(Path::new("/lib/systemd/system/a.service")));
+        assert!(!packaged(Path::new("/usr/lib64/a.service")));
         link(dir.join("mine.service").to_str().unwrap(), "linked.service");
         link("/no/such/file", "broken.service");
         let mut got: Vec<String> = in_dirs(&[dir.to_string_lossy().into()])

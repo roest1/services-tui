@@ -118,7 +118,14 @@ impl Filter {
         if self.live() {
             add(&["-f"]);
         }
-        Cmd::new(a).sudo(sudo)
+        // As root, `--user` is root's own log, and `--user-unit` matches root's
+        // units: yours are read as you.
+        let yours = self.from == From::User
+            || self
+                .unit
+                .as_ref()
+                .is_some_and(|u| u.0 == Some(Manager::User));
+        Cmd::new(a).sudo(sudo && !yours)
     }
 
     /// The same command, answering in a form a program reads.
@@ -286,6 +293,19 @@ impl Drop for Stream {
     }
 }
 
+/// `550e8400-e29b-41d4-a716-446655440000`, as a UUID is written, at the start
+/// of `s`. Its groups of four are too short to be told from a word by
+/// themselves.
+fn uuid(s: &[char]) -> bool {
+    const DASHES: [usize; 4] = [8, 13, 18, 23];
+    s.len() >= 36
+        && (0..36).all(|i| match DASHES.contains(&i) {
+            true => s[i] == '-',
+            false => s[i].is_ascii_hexdigit(),
+        })
+        && s.get(36).is_none_or(|c| !c.is_alphanumeric())
+}
+
 /// A message without what differs from one time to the next.
 pub fn shape(message: &str) -> String {
     let mut out = String::new();
@@ -309,13 +329,22 @@ pub fn shape(message: &str) -> String {
         }
         word.clear();
     };
-    for c in message.chars() {
+    let chars: Vec<char> = message.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if word.is_empty() && uuid(&chars[i..]) {
+            out.push('#');
+            i += 36;
+            continue;
+        }
         if c.is_alphanumeric() {
             word.push(c);
         } else {
             end(&mut word, &mut out);
             out.push(c);
         }
+        i += 1;
     }
     end(&mut word, &mut out);
     out
@@ -377,11 +406,19 @@ mod tests {
             since: Some("1 hour ago"),
             ..Filter::of_unit(Some(Manager::User), "web")
         };
-        // Nothing to follow in a boot that is over.
+        // Nothing to follow in a boot that is over, and your own log is read
+        // as you.
         assert_eq!(
             f.cmd(true).shown(),
-            "sudo journalctl --user-unit web -b -1 -p err --since '1 hour ago'"
+            "journalctl --user-unit web -b -1 -p err --since '1 hour ago'"
         );
+        let system = Filter::of_unit(Some(Manager::System), "web").cmd(true);
+        assert_eq!(system.shown(), "sudo journalctl -u web -b -f");
+        let user = Filter {
+            from: From::User,
+            ..Filter::default()
+        };
+        assert!(!user.cmd(true).sudo);
         let typed = Filter::of_unit(None, "web").cmd(false).shown();
         assert_eq!(typed, "journalctl -u web --user-unit web -b -f");
     }
@@ -436,5 +473,15 @@ mod tests {
         assert_eq!(shape("id c0ba457358c6486f done"), "id # done");
         // A word that happens to be hex digits is a word.
         assert_eq!(shape("defaced facade"), "defaced facade");
+        let a = shape("session 550e8400-e29b-41d4-a716-446655440000 ended");
+        let b = shape("session 6fa459ea-ee8a-3ca4-894e-db77e160355e ended");
+        assert_eq!(
+            (a.as_str(), b.as_str()),
+            ("session # ended", "session # ended")
+        );
+        assert_eq!(
+            shape("x550e8400-e29b-41d4-a716-446655440000"),
+            "x#e#-e#b-#d#-a#-#"
+        );
     }
 }

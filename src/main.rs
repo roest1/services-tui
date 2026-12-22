@@ -8,7 +8,8 @@ services          what is failing, what is yours, and what is running
 services UNIT     straight to one unit's log
 services --sudo   start in sudo mode, if sudo works without a password
 
-Two tabs, named for the commands they stand for: systemctl and journalctl.
+The tabs are named for the commands they stand for: systemctl, journalctl,
+and podman where it is installed, for your own containers.
 The line at the bottom is always the command you would type for what you see.
 
   j/k move \u{b7} h/l across \u{b7} gg/G ends \u{b7} / find \u{b7} k at the top row reaches the tabs
@@ -31,8 +32,14 @@ fn main() -> std::io::Result<()> {
                 return Ok(());
             }
             "--sudo" => sudo_mode = true,
-            a if a.starts_with('-') || unit.is_some() => {
+            a if a.starts_with('-') => {
                 eprintln!("services: no such option: {a} (see services --help)");
+                std::process::exit(2);
+            }
+            a if unit.is_some() => {
+                eprintln!(
+                    "services: one unit at a time, and {a} is a second (see services --help)"
+                );
                 std::process::exit(2);
             }
             a => unit = Some(a.to_string()),

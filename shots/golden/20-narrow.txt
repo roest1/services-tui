@@ -1,4 +1,4 @@
- lighthouse  [ systemctl ]  journalctl
+ lighthouse  [ systemctl ]  journalctl  podman
 ────────────────────────────────────────────────────────────────────────
    ▾ failing                                                          2
    [ ✗ backup ]                                                     12h

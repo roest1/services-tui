@@ -1,4 +1,4 @@
- lighthouse  sudo  systemctl  [ journalctl ]
+ lighthouse  sudo  systemctl  [ journalctl ]  podman
 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
    o lines      counted │ [ 11:59:52 ingest             cannot open /etc/ingest.toml: Permission denied ]                    ×120
    p priority       err │   10:33:20 sshd               error: kex_exchange_identification: Connection closed by remote host   ×2

@@ -1,4 +1,4 @@
- lighthouse  [ systemctl ]  journalctl
+ lighthouse  [ systemctl ]  journalctl  podman
 ────────────────────────────────────────────────────────────────────────
    ▾ yours                                                            1
    [ ● backup.timer ]                                            in 12h

@@ -1,6 +1,6 @@
 [package]
 name = "services"
-description = "systemctl and journalctl as one terminal UI: what is failing, its log, and what to do about it."
+description = "systemctl, journalctl and podman as one terminal UI: what is failing, its log, and what to do about it."
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
