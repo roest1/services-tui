@@ -6,6 +6,7 @@ use crate::draw::{clock, colour, day, now, thousands, DIM, FAINT, GRY, OFF, RED,
 use crate::journal::{Counts, Entry, Filter, From, Stream, Tally, LINES, PRIORITIES, SINCES};
 use crate::sudo::Sudo;
 use crate::text::Text;
+use crate::units;
 use std::time::{Duration, Instant};
 use tui_core::width::{pad, truncate};
 use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Split, Tick};
@@ -383,7 +384,7 @@ impl Screen for Log {
         };
         let text = Some(text.trim().to_string()).filter(|t| !t.is_empty());
         match what {
-            Asked::Unit => self.filter.unit = text.map(|t| (None, t)),
+            Asked::Unit => self.filter.unit = text.map(|t| (units::whose(&t), t)),
             Asked::Grep => self.filter.grep = text,
         }
         self.again()
