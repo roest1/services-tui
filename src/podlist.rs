@@ -4,8 +4,8 @@
 use crate::act::{Act, Verb};
 use crate::cmd::{Cmd, Job};
 use crate::draw::{
-    clock, colour, copy, day, now, span, thousands, wrapped, BLU, BOLD, DIM, FAINT, GRN, GRY, OFF,
-    RED, YEL,
+    clock, colour, day, now, span, thousands, wrapped, BLU, BOLD, DIM, FAINT, GRN, GRY, OFF, RED,
+    YEL,
 };
 use crate::log::Log;
 use crate::podman::{self, Container, Group, Line as LogLine, Snapshot};
@@ -14,7 +14,7 @@ use crate::sudo::Sudo;
 use crate::text::Text;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
+use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Tick};
 
 const EACH: Duration = Duration::from_secs(3);
 /// How long the cursor rests on a row before anything is run for it.
@@ -53,7 +53,6 @@ pub struct PodList {
     reading: Option<(String, String, Job<Logged>)>,
     watch: Watch<String>,
     restarts: HashMap<String, (u64, Option<Instant>)>,
-    copied: bool,
 }
 
 impl PodList {
@@ -73,7 +72,6 @@ impl PodList {
             reading: None,
             watch: Watch::default(),
             restarts: HashMap::new(),
-            copied: false,
         }
     }
 
@@ -282,17 +280,15 @@ impl Screen for PodList {
         };
         let id = self.container(sel).map(|c| c.id.clone());
         if id != self.on.as_ref().map(|o| o.0.clone()) {
-            self.copied = false;
             self.on = id.map(|k| (k, Instant::now()));
         }
     }
 
+    fn command(&self) -> Option<CommandLine> {
+        Some(self.cmd().line())
+    }
+
     fn footer(&self) -> String {
-        let head = if self.copied {
-            "copied".into()
-        } else {
-            format!("$ {}", self.cmd().shown())
-        };
         let c = self.container(self.sel);
         let file = match c {
             Some(c) if c.unit.is_some() => " \u{b7} c its unit's file",
@@ -303,9 +299,7 @@ impl Screen for PodList {
             Some(c) if c.system_unit => " \u{b7} S sudo",
             _ => "",
         };
-        format!(
-            "{head}\nenter log \u{b7} a act \u{b7} r restart{file} \u{b7} y copy the command \u{b7} / find{sudo}"
-        )
+        format!("enter log \u{b7} a act \u{b7} r restart{file}{sudo}")
     }
 
     fn pane(&mut self, sel: usize, cols: u16, rows: u16) -> Pane {
@@ -430,11 +424,6 @@ impl Screen for PodList {
         }
         if action == Action::Key('S') {
             return self.sudo.toggle();
-        }
-        if action == Action::Key('y') {
-            copy(&self.cmd().shown());
-            self.copied = true;
-            return Flow::Dirty;
         }
         let Some(c) = self.container(sel).cloned() else {
             return Flow::Continue;

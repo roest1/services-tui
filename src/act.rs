@@ -6,7 +6,8 @@
 //! `podman`, systemd would only start it again.
 
 use crate::cmd::{Cmd, Job, Manager, Output};
-use crate::draw::{colour, now, span, wrapped, BOLD, DIM, GRN, OFF, RED, YEL};
+use crate::draw::{colour, now, span, wrapped, DIM, GRN, OFF, RED, YEL};
+use crate::journal::Filter;
 use crate::log::Log;
 use crate::podman::{self, Container};
 use crate::sudo::Sudo;
@@ -14,7 +15,7 @@ use crate::text::Text;
 use crate::units::{props_of, unix};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
+use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Tick};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -148,6 +149,7 @@ pub struct Act {
     looked: Option<Instant>,
     running: Option<(Cmd, Job<Ran>)>,
     last: Option<(Cmd, Output)>,
+    sel: usize,
 }
 
 impl Act {
@@ -176,6 +178,7 @@ impl Act {
             looked: Some(Instant::now()),
             running: None,
             last: None,
+            sel: 0,
         }
     }
 
@@ -208,6 +211,11 @@ impl Act {
             State::Unit(_, p) => verbs(p),
             State::Container(_, c) => c.as_deref().map(container_verbs).unwrap_or_default(),
         }
+    }
+
+    /// The verb of a row: the first leaves things alone, the last is the log.
+    fn verb(&self, sel: usize) -> Option<Verb> {
+        self.choices().get(sel.checked_sub(1)?).copied()
     }
 
     fn does(&self, verb: Verb) -> &'static str {
@@ -336,6 +344,29 @@ impl Screen for Act {
         "enter does what the row says".into()
     }
 
+    fn focus(&mut self, sel: usize) {
+        self.sel = sel;
+    }
+
+    /// What `enter` runs. Where it changes nothing, what would be typed to see
+    /// what is on the screen.
+    fn command(&self) -> Option<CommandLine> {
+        if let Some((cmd, _)) = &self.running {
+            return Some(cmd.line());
+        }
+        if let Some(verb) = self.verb(self.sel) {
+            return Some(self.cmd(verb).line().acts(true));
+        }
+        let log = self.sel > 0;
+        let cmd = match &self.state {
+            State::Unit(m, _) if log => Filter::of_unit(Some(*m), &self.name).cmd(self.sudo.on()),
+            State::Unit(m, _) => Cmd::systemctl(*m, ["status", &self.name]),
+            State::Container(..) if log => podman::logs_cmd(&self.name, 2000),
+            State::Container(..) => Cmd::new(["podman", "inspect", &self.name]),
+        };
+        Some(cmd.line())
+    }
+
     fn pane(&mut self, sel: usize, cols: u16, _: u16) -> Pane {
         let cells = (cols as usize).saturating_sub(2);
         let mut out = vec![self.said(), String::new()];
@@ -355,12 +386,8 @@ impl Screen for Act {
             }
             out.push(String::new());
         }
-        if let Some(verb) = sel
-            .checked_sub(1)
-            .and_then(|i| self.choices().get(i).copied())
-        {
+        if let Some(verb) = self.verb(sel) {
             let cmd = self.cmd(verb);
-            out.push(format!("{BOLD}$ {}{OFF}", cmd.shown()));
             out.extend(wrapped(self.does(verb), cells));
             // Your own units and containers carry no one's ssh.
             let system = matches!(self.state, State::Unit(Manager::System, _));

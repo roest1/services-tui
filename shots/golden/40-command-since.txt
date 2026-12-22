@@ -1,0 +1,34 @@
+ lighthouse  sudo  systemctl  [ journalctl ]  podman
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   o lines      counted │ [ 11:59:52 ingest             cannot open /etc/ingest.toml: Permission denied ]                                        ×120
+   p priority       err │   10:33:20 sshd               error: kex_exchange_identification: Connection closed by remote host                       ×2
+   b boot      this one │   00:00:00 systemd            backup.service: Unable to locate executable '/opt/backup.sh': No such file or directory
+   t since   10 min ago │   00:00:00 systemd            Failed to start Nightly backup.
+   u unit           all │
+   s grep             – │
+   m from    everything │
+   f follow          on │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ enter whole line · o each line · p priority · b boot · t since           │
+ h all filters · l this unit's log · a act on it · S sudo                 │  $ sudo journalctl -b -p err --since '10 min ago' -f
+ k at the top row reaches the tabs · / filter · y copy · < collapse       │
+ ctrl-c quit                                                              │

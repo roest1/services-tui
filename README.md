@@ -7,7 +7,7 @@
 - **What is failing comes first, then what you put there.** Services whose files are yours are listed apart from the distribution's, which are nearly all of them.
 - **A crash loop counts as failing.** systemd calls a service it keeps restarting "activating", so `systemctl --failed` leaves it out.
 - **The log tab counts repeats.** The same error 20,000 times is one line with a number, so the other three errors can be seen.
-- **The line at the bottom is the command you would type** for what is on the screen. `y` copies it.
+- **The box in the corner is the command you would type** for what is on the screen. The words your last key changed are lit, so pressing `p` shows you `-p`. It turns amber when `enter` would run it and change something. `y` copies it.
 - **Nothing starts or stops without showing its command first,** and only what fits the unit's state is offered.
 - **What a running service or container uses:** CPU, memory and tasks, read every two seconds while the cursor rests on it, with the last two minutes as bars.
 - **Your containers, in the same order:** failing, running, the rest. One that `podman stop` ended did not fail, whatever its exit code. One that systemd runs (Quadlet) is started and stopped through its unit.

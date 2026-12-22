@@ -27,6 +27,6 @@
                         │
                         │
                         │
- $ podman inspect cache
- enter log · a act · r restart · y copy the command · / find
- k at the top row reaches the tabs · filtering on "cache" · / to change · esc to clear · < collapse · ctrl-c quit
+ enter log · a act · r restart                                  │
+ k at the top row reaches the tabs · filtering on "cache"       │  $ podman inspect cache
+ / to change · esc to clear · y copy · < collapse · ctrl-c quit │

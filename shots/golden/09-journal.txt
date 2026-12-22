@@ -26,7 +26,7 @@
                         │
                         │
                         │
- $ sudo journalctl -b -p err -f
- enter whole line · o each line · p priority · b boot · t since · h all filters · / find
- l this unit's log · a act on it · y copy the command · S sudo
- k at the top row reaches the tabs · < collapse · ctrl-c quit
+ enter whole line · o each line · p priority · b boot · t since │
+ h all filters · l this unit's log · a act on it · S sudo       │  $ sudo journalctl -b -p err -f
+ k at the top row reaches the tabs · / filter · y copy          │
+ < collapse · ctrl-c quit                                       │

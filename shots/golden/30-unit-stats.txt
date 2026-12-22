@@ -26,7 +26,7 @@
                          │
                          │
                          │
- $ systemctl status chart
- enter log · a act · r restart · c its file · y copy the command · / find
- t service · u system and user · S sudo
- k at the top row reaches the tabs · filtering on "chart" · / to change · esc to clear · < collapse · ctrl-c quit
+ enter log · a act · r restart · c its file · t service         │
+ u system and user · S sudo · k at the top row reaches the tabs │  $ systemctl status chart
+ filtering on "chart" · / to change · esc to clear · y copy     │
+ < collapse · ctrl-c quit                                       │

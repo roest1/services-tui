@@ -26,7 +26,8 @@ So is reaching another machine over ssh: run `services` there.
 ## Things not to undo
 
 - **The words are systemd's.** Tabs, verbs and filters have the names the commands have. The
-  first footer line is the command a person would type, not the one with the output flags.
+  box in the corner (`Screen::command`) is the command a person would type, not the one with the
+  output flags.
 - **JSON is asked for, never a table.** systemd 252 (RHEL 9) has it for every list used here.
 - **Only the one command that needs root goes through sudo.** Never ask for the whole program
   to be run as root.

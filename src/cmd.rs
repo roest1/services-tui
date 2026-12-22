@@ -6,6 +6,7 @@
 
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use tui_core::CommandLine;
 
 /// Which systemd is asked: the machine's, or the one of who is logged in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -59,6 +60,12 @@ impl Cmd {
             if self.sudo { "sudo " } else { "" },
             words.join(" ")
         )
+    }
+
+    /// For the box in the corner, which copies the words as they stand.
+    pub fn line(&self) -> CommandLine {
+        let sudo = self.sudo.then(|| "sudo".to_string());
+        CommandLine::new(sudo.into_iter().chain(self.argv.iter().map(|w| quoted(w))))
     }
 
     /// For the real terminal, where sudo can ask for a password.

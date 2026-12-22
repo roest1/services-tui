@@ -16,9 +16,9 @@
      ● systemd-journald
 
    ▾ not running                                                      2
+     ○ debug-shell
 
- l opens what is beside this
- $ systemctl status backup
- enter log · a act · r restart · c its file · y copy the command · / f…
- t service · u system and user · S sudo
- k at the top row reaches the tabs · ctrl-c quit
+ l opens what is beside this · enter log · a act · r restart
+ c its file · t service · u system and user · S sudo
+ k at the top row reaches the tabs · / filter · y copy · ctrl-c quit
+              $ systemctl status backup
