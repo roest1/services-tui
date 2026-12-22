@@ -31,6 +31,6 @@ db.service
 
    [Service]
    Restart=always
+   Environment=PODMAN_SYSTEMD_UNIT=%n
 
- $ systemctl --user cat db.service
- / find · y copy the command · - back · ctrl-c quit
+ / filter · y copy · - back · ctrl-c quit                       │  $ systemctl --user cat db.service
