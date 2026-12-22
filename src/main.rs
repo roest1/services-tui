@@ -12,7 +12,7 @@ The tabs are named for the commands they stand for: systemctl, journalctl,
 and podman where it is installed, for your own containers.
 The box in the corner is always the command you would type for what you see.
 
-  j/k move \u{b7} h/l across \u{b7} gg/G ends \u{b7} / find \u{b7} k at the top row reaches the tabs
+  j/k move \u{b7} h/l across \u{b7} gg/G ends \u{b7} / filter \u{b7} k at the top row reaches the tabs
   enter a unit's log, or a whole line \u{b7} a act on a unit \u{b7} r restart
   c its file \u{b7} y copy the command \u{b7} S sudo mode \u{b7} - back \u{b7} ctrl-c quit
 

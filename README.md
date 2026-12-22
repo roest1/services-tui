@@ -38,7 +38,7 @@ The list of units is never read with sudo, and a log is one `sudo` call for as l
 | `o` | in a log: each line, or repeats counted |
 | `p` `b` `t` `u` `s` `m` `f` | in a log: priority, boot, since, unit, grep, from, follow |
 | `S`, `y` | sudo mode, copy the command |
-| `hjkl`, `gg`, `G`, `/`, `-` | move, ends, find, back |
+| `hjkl`, `gg`, `G`, `/`, `-` | move, ends, filter, back |
 
 `services UNIT` opens that unit's log. `services --sudo` starts in sudo mode.
 
