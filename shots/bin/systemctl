@@ -72,6 +72,39 @@ show() {
 }
 
 case "$user$verb $*" in
+# What Quadlet makes of the db.container that shots/setup writes.
+"1cat db.service")
+	cat <<-END
+		# /run/user/1000/systemd/generator/db.service
+		[Unit]
+		Wants=podman-user-wait-network-online.service
+		After=podman-user-wait-network-online.service
+		Description=The site's database
+		SourcePath=$HOME/.config/containers/systemd/db.container
+		RequiresMountsFor=%t/containers
+
+		[X-Container]
+		Image=docker.io/library/postgres:16
+		ContainerName=db
+		PublishPort=5432:5432
+		Volume=db-data:/var/lib/postgresql/data
+
+		[Service]
+		Restart=always
+		Environment=PODMAN_SYSTEMD_UNIT=%n
+		KillMode=mixed
+		ExecStop=/usr/bin/podman rm -v -f -i db
+		ExecStopPost=-/usr/bin/podman rm -v -f -i db
+		Delegate=yes
+		Type=notify
+		NotifyAccess=all
+		SyslogIdentifier=%N
+		ExecStart=/usr/bin/podman run --name db --replace --rm --cgroups=split --sdnotify=conmon -d -v db-data:/var/lib/postgresql/data --publish 5432:5432 docker.io/library/postgres:16
+
+		[Install]
+		WantedBy=default.target
+	END
+	;;
 "1"*) echo "Failed to connect to the user's bus" >&2 && exit 1 ;;
 "list-units"*)
 	sep=

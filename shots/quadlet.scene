@@ -1,0 +1,11 @@
+# The file of a unit Quadlet made: the .container a person wrote comes first.
+size 130 36
+run services-world
+wait ingest
+keys ggkllj
+wait Traceback
+keys /db<cr>
+wait postgres:16
+keys c
+wait X-Container
+shot 36-quadlet-file

@@ -1,5 +1,23 @@
 #!/usr/bin/env bash
-# The unit files a person put on the machine shots/bin makes up.
+# The unit files a person put on the machine shots/bin makes up, and the
+# container Quadlet makes db.service of.
 set -euo pipefail
 mkdir -p "$HOME/units"
 touch "$HOME"/units/{backup.service,backup.timer,chart.service,ingest.service}
+mkdir -p "$HOME/.config/containers/systemd"
+cat >"$HOME/.config/containers/systemd/db.container" <<'END'
+[Unit]
+Description=The site's database
+
+[Container]
+Image=docker.io/library/postgres:16
+ContainerName=db
+PublishPort=5432:5432
+Volume=db-data:/var/lib/postgresql/data
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
+END
