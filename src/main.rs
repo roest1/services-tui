@@ -54,7 +54,10 @@ fn main() -> std::io::Result<()> {
     }
     let mut screens: Vec<Box<dyn Screen>> = vec![Box::new(Top::new(sudo.clone()))];
     if let Some(name) = unit {
-        screens.push(Box::new(Log::of_unit(None, &name, sudo)));
+        // Asked, so that in sudo mode a user unit is read as you: under sudo,
+        // `--user-unit` matches root's units.
+        let manager = services::units::whose(&name);
+        screens.push(Box::new(Log::of_unit(manager, &name, sudo)));
     }
     tui_core::app::run_stack(screens)
 }

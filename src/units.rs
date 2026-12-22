@@ -344,6 +344,23 @@ fn with_history(units: &mut [Unit], manager: Manager, looping: &HashSet<Key>) {
     }
 }
 
+/// Which systemd has a unit of this name, asked of both and never through
+/// sudo. `None` when both have one, or neither, as for a unit removed since
+/// its log was written: then the log is asked of both.
+pub fn whose(name: &str) -> Option<Manager> {
+    let knows = |m| {
+        let o = Cmd::systemctl(m, ["show", "-p", "LoadState", "--", name]).run();
+        o.ok && props_of(&o.stdout)
+            .get("LoadState")
+            .is_some_and(|s| s != "not-found")
+    };
+    match (knows(Manager::System), knows(Manager::User)) {
+        (true, false) => Some(Manager::System),
+        (false, true) => Some(Manager::User),
+        _ => None,
+    }
+}
+
 /// `@1797530782`, which is what `--timestamp=unix` writes.
 pub fn unix(t: &str) -> Option<i64> {
     t.strip_prefix('@')?.parse().ok().filter(|&t| t > 0)
