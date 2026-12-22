@@ -66,10 +66,23 @@ impl Text {
         }
     }
 
-    /// `systemctl cat`: the file, and every file that changes it.
+    /// `systemctl cat`: the file, and every file that changes it. For a unit
+    /// a generator made, as Quadlet makes one of a `.container`, the file it
+    /// was made from comes first: that is the one a person changes.
     pub fn unit_file(name: &str, cmd: Cmd) -> Self {
         Self::of(name.into(), cmd.clone(), cmd, Vec::new(), |o| {
-            o.stdout.lines().map(unit_line).collect()
+            let mut out = Vec::new();
+            // One that cannot be read leaves the unit, which names it.
+            let from = source(&o.stdout);
+            if let Some((path, text)) =
+                from.and_then(|p| Some((p, std::fs::read_to_string(p).ok()?)))
+            {
+                out.push(format!("{DIM}# {path}{OFF}"));
+                out.extend(text.lines().map(unit_line));
+                out.push(String::new());
+            }
+            out.extend(o.stdout.lines().map(unit_line));
+            out
         })
     }
 
@@ -115,6 +128,14 @@ impl Text {
         head.push(String::new());
         Self::of(e.ident.clone(), shown, read, head, |o| fields(&o.stdout))
     }
+}
+
+/// The file a generator made the unit from, as its `SourcePath=` says.
+fn source(cat: &str) -> Option<&str> {
+    cat.lines()
+        .find_map(|l| l.strip_prefix("SourcePath="))
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
 }
 
 /// A unit file, with what is said to a person set back from what is said to
@@ -243,6 +264,16 @@ impl Screen for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_generated_unit_names_its_source() {
+        let cat = "# /run/user/1000/systemd/generator/web.service\n[Unit]\nSourcePath=/home/a/.config/containers/systemd/web.container\n";
+        assert_eq!(
+            source(cat),
+            Some("/home/a/.config/containers/systemd/web.container")
+        );
+        assert_eq!(source("[Unit]\nDescription=Web\n"), None);
+    }
     use tui_core::width::unstyled;
 
     #[test]
