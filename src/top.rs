@@ -5,7 +5,7 @@ use crate::log::Log;
 use crate::podlist::PodList;
 use crate::sudo::Sudo;
 use crate::unitlist::UnitList;
-use tui_core::{Action, Canvas, Flow, Host, Pane, Row, Screen, Split, Tabs, Tick};
+use tui_core::{Action, Canvas, CommandLine, Flow, Host, Pane, Row, Screen, Split, Tabs, Tick};
 
 pub struct Top {
     host: Host,
@@ -84,6 +84,9 @@ impl Screen for Top {
     }
     fn initial_side_sel(&self) -> Option<usize> {
         self.host.initial_side_sel()
+    }
+    fn command(&self) -> Option<CommandLine> {
+        self.host.command()
     }
     fn name(&self) -> &'static str {
         self.host.name()

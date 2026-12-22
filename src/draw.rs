@@ -198,17 +198,6 @@ fn visible(s: &str) -> usize {
     tui_core::width::unstyled(s).chars().map(char_width).sum()
 }
 
-/// Hand `text` to the terminal's clipboard. It works over ssh, because it is
-/// the terminal that has the clipboard and not the machine.
-pub fn copy(text: &str) {
-    use base64::Engine;
-    use std::io::Write;
-    let coded = base64::engine::general_purpose::STANDARD.encode(text);
-    let mut out = std::io::stdout();
-    let _ = write!(out, "\x1b]52;c;{coded}\x07");
-    let _ = out.flush();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

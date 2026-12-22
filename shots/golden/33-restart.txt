@@ -1,8 +1,8 @@
 cache
    leave it as it is    │Up 2 hours (healthy)
  [ restart ]            │
-   stop                 │$ podman restart cache
-   see its log          │Stops it and starts it again, as it was made.
+   stop                 │Stops it and starts it again, as it was made.
+   see its log          │
                         │
                         │
                         │
@@ -28,5 +28,5 @@ cache
                         │
                         │
                         │
-                        │
- enter does what the row says · < collapse · - back · ctrl-c quit
+ enter does what the row says · / filter · y copy · < collapse  │  $ podman restart cache
+ - back · ctrl-c quit                                           │

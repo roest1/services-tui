@@ -1,0 +1,13 @@
+# The command in the corner, a key at a time: what the last one added is lit.
+size 150 34
+run services-world --sudo
+wait ingest
+keys ggklj
+wait Permission denied
+keys t
+wait --since
+shot 40-command-since
+keys p
+shot 41-command-priority
+keys y
+shot 42-command-copied

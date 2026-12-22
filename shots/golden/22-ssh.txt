@@ -1,7 +1,6 @@
 sshd.service
  active (running) for 12d
 
- $ sudo systemctl restart sshd.service
  Stops it and starts it again. What was connected to it is cut off.
 
  You are here over ssh, and this can cut you off.
@@ -20,5 +19,6 @@ sshd.service
 
 
 
-
- j/k scroll · ctrl-d/u page · h back to the list · line 1 of 0 · - bac…
+ j/k scroll · ctrl-d/u page · h back to the list · line 1 of 0
+ / filter · y copy · - back · ctrl-c quit
+              $ sudo systemctl restart sshd.service

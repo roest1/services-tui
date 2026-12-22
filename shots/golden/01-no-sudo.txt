@@ -26,7 +26,7 @@
                          │
                          │
                          │
- $ systemctl status ingest
- enter log · a act · r restart · c its file · y copy the command · / find
- t service · u system and user · S sudo
- k at the top row reaches the tabs · < collapse · ctrl-c quit
+                         │
+ enter log · a act · r restart · c its file · t service         │
+ u system and user · S sudo · k at the top row reaches the tabs │  $ systemctl status ingest
+ / filter · y copy · < collapse · ctrl-c quit                   │

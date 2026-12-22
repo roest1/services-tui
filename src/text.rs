@@ -2,15 +2,15 @@
 //! be told.
 
 use crate::cmd::{Cmd, Job, Output};
-use crate::draw::{clock, colour, copy, day, now, wrapped, BLU, BOLD, DIM, FAINT, OFF, RED};
+use crate::draw::{clock, colour, day, now, wrapped, BLU, BOLD, DIM, FAINT, OFF, RED};
 use crate::journal::{field, Entry, Tally};
 use serde_json::Value;
 use std::time::Duration;
-use tui_core::{Action, Flow, Pane, Row, Screen, Split, Tick};
+use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Split, Tick};
 
 pub struct Text {
     title: String,
-    /// As a person would type it, for the footer.
+    /// As a person would type it, for the corner.
     cmd: Option<Cmd>,
     /// Above what the command said.
     head: Vec<String>,
@@ -21,7 +21,6 @@ pub struct Text {
     /// The rows, for the width they were cut to: cut again on every frame, a
     /// long log took longer than a frame has.
     cut: Option<(usize, Vec<Row>)>,
-    copied: bool,
 }
 
 impl Text {
@@ -34,12 +33,11 @@ impl Text {
             job: None,
             end: false,
             cut: None,
-            copied: false,
         }
     }
 
     /// What `run` says, read by `read`. `shown` is the command named in the
-    /// footer.
+    /// corner.
     fn of(
         title: String,
         shown: Cmd,
@@ -62,7 +60,6 @@ impl Text {
             })),
             end: false,
             cut: None,
-            copied: false,
         }
     }
 
@@ -198,26 +195,19 @@ impl Screen for Text {
     }
 
     fn footer(&self) -> String {
-        match &self.cmd {
-            Some(_) if self.copied => "copied\n/ find".into(),
-            Some(c) => format!("$ {}\n/ find \u{b7} y copy the command", c.shown()),
-            None => String::new(),
-        }
+        String::new()
+    }
+
+    fn command(&self) -> Option<CommandLine> {
+        self.cmd.as_ref().map(Cmd::line)
     }
 
     fn pane(&mut self, _: usize, _: u16, _: u16) -> Pane {
         Pane::default()
     }
 
-    fn on_action(&mut self, action: Action, _: usize) -> Flow {
-        match (action, &self.cmd) {
-            (Action::Key('y'), Some(c)) => {
-                copy(&c.shown());
-                self.copied = true;
-                Flow::Dirty
-            }
-            _ => Flow::Continue,
-        }
+    fn on_action(&mut self, _: Action, _: usize) -> Flow {
+        Flow::Continue
     }
 
     fn tick(&mut self) -> Tick {

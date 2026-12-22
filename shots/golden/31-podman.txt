@@ -27,6 +27,6 @@
                         │
                         │
                         │
- $ podman inspect scraper
- enter log · a act · r restart · y copy the command · / find
- k at the top row reaches the tabs · < collapse · ctrl-c quit
+ enter log · a act · r restart                                  │
+ k at the top row reaches the tabs · / filter · y copy          │  $ podman inspect scraper
+ < collapse · ctrl-c quit                                       │

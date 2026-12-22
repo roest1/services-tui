@@ -27,6 +27,6 @@ ingest.service  sudo
                           │   11:59:53 ingest.service: Main process exited, code=exited, status=3/NOTIMPLEMENTED
                           │ [ 11:59:54 ingest.service: Scheduled restart job, restart counter is at 20168. ]
                           │
- $ sudo journalctl -u ingest.service -b -f
- enter whole line · o count repeats · p priority · b boot · t since · h all filters · / find
- l this unit's log · a act on it · y copy the command · S sudo · < collapse · - back · ctrl-c quit
+ enter whole line · o count repeats · p priority · b boot       │
+ t since · h all filters · l this unit's log · a act on it      │  $ sudo journalctl -u ingest.service -b -f
+ S sudo · / filter · y copy · < collapse · - back · ctrl-c quit │
