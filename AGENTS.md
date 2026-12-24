@@ -8,6 +8,8 @@ Containers are your own, through `podman` as you, beside your units. Docker woul
 group, so it comes later if at all. Kubernetes is out of scope: it would be a program of its own.
 So is reaching another machine over ssh: run `services` there.
 
+What is wanted and not built, with why: `docs/ideas.md`.
+
 ## Layout
 
 - `src/cmd.rs` — runs the commands, and says what was run. Nothing else starts a program,
