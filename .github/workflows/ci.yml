@@ -28,6 +28,10 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+      # What `make install` in dotfiles runs: broken, no machine gets an update.
+      - name: The plugin's installer lints clean
+        run: shellcheck --severity=warning app/deps.sh
+
       # Every scene, on the machine shots/bin makes up. Fails when what the
       # screen says differs from shots/golden.
       - name: Scenes

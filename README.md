@@ -52,6 +52,14 @@ Needs systemd 252 or later (RHEL 9) and a Rust toolchain.
 cargo install --locked --git https://github.com/roest1/services-tui
 ```
 
+It is also a plugin to [roest1/dotfiles](https://github.com/roest1/dotfiles). On each machine that has those, add this line to `~/.config/dotfiles/plugins`:
+
+```
+services-tui  https://github.com/roest1/services-tui.git
+```
+
+Then `make install` there, now and for every update. It builds the default branch as GitHub has it, whatever is checked out in the clone. To work on it, add the path of your clone at the end of the line.
+
 ## What it cannot say
 
 - **A log tab that counts looks at the last 50,000 lines,** and at 5,000 when it shows each.
