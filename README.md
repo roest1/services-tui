@@ -22,9 +22,10 @@
 
 `S` runs what needs root through `sudo`. `services` itself never runs as root. On many servers the system's log is closed without this, and the screen says so.
 
-It needs sudo to work without a password (`sudo -n true`). Where it asks for one:
+It needs sudo not to ask for a password, because nothing inside the screen can answer one. Where sudo asks:
 
-- Starting and stopping still works: sudo asks in the terminal, each time.
+- Let it remember your password before `services` starts: `sudo -v`, then `services --sudo`, in the same terminal. sudo remembers by terminal, and forgets a few minutes after the last command that used it, unless the machine is [set otherwise](https://www.sudo.ws/docs/man/sudoers.man/#timestamp_type).
+- Without sudo mode, starting and stopping still works: sudo asks in the terminal, each time.
 - For logs, join the group that may read them: `sudo usermod -aG systemd-journal "$USER"`, then log in again.
 
 The list of units is never read with sudo, and a log is one `sudo` call for as long as it is open. Resting the cursor on a unit in sudo mode is one more.

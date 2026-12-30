@@ -57,20 +57,43 @@ impl Sudo {
             self.on.set(true);
             return Ok(());
         }
-        Err(vec![
-            "sudo does not work here without a password:".into(),
-            String::new(),
-            "  $ sudo -n true".into(),
-            format!("  {}", asked.stderr),
-            String::new(),
-            "Sudo mode runs many small commands, so it needs sudo to never ask.".into(),
-            "What works without it:".into(),
-            String::new(),
-            "  Start, stop, restart and the rest. sudo asks in the terminal, each time.".into(),
-            "  Reading every log, for a member of the systemd-journal group:".into(),
-            "    sudo usermod -aG systemd-journal \"$USER\"     then log in again".into(),
-        ])
+        Err(refused(&asked.stderr))
     }
+}
+
+/// What is said when `sudo -n true` was refused: what was tried, how to have
+/// sudo mode where sudo asks, and what works without it.
+///
+/// What was tried is named as that. Shown bare, `$ sudo -n true` read as
+/// something to run, and running it only repeats the refusal.
+///
+/// "By terminal" and "a few minutes" are sudo's defaults, which a machine may
+/// set otherwise: `timestamp_type` and `timestamp_timeout` in
+/// <https://www.sudo.ws/docs/man/sudoers.man/#timestamp_type>.
+fn refused(said: &str) -> Vec<String> {
+    let lines = [
+        "sudo would have to ask for a password, which this screen cannot answer.",
+        "What was tried, and what sudo said:",
+        "",
+        "  $ sudo -n true",
+        &format!("  {said}"),
+        "",
+        "To have sudo mode anyway, let sudo remember your password before",
+        "services starts, in this same terminal:",
+        "",
+        "  $ sudo -v",
+        "  $ services --sudo",
+        "",
+        "sudo remembers by terminal, and forgets a few minutes after the last",
+        "command that used it.",
+        "",
+        "What works without sudo mode:",
+        "",
+        "  Start, stop, restart and the rest. sudo asks in the terminal, each time.",
+        "  Reading every log, for a member of the systemd-journal group:",
+        "    sudo usermod -aG systemd-journal \"$USER\"     then log in again",
+    ];
+    lines.iter().map(|l| l.to_string()).collect()
 }
 
 impl Default for Sudo {
@@ -85,4 +108,23 @@ impl Default for Sudo {
 fn can_read_system_log() -> bool {
     let o = Cmd::new(["journalctl", "--system", "-n", "1", "-q", "-o", "json"]).run();
     o.ok && !o.stdout.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_says_what_to_run_and_what_was_only_tried() {
+        let said = refused("sudo: a password is required");
+        let at = |want: &str| said.iter().position(|l| l.contains(want));
+        // What sudo said comes under the command it answered.
+        let tried = at("$ sudo -n true").expect("what was tried");
+        assert_eq!(said[tried + 1], "  sudo: a password is required");
+        assert!(at("What was tried").expect("named as tried") < tried);
+        // The way in, in the order it is typed.
+        let remember = at("$ sudo -v").expect("how to turn it on");
+        assert_eq!(said[remember + 1], "  $ services --sudo");
+        assert!(tried < remember);
+    }
 }
