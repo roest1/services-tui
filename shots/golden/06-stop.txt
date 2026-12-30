@@ -3,8 +3,8 @@ ingest.service
  [ stop ]               │
    restart              │Stops it now. If it is enabled, it starts again at the next boot.
    disable              │
+   disable --now        │
    see its log          │
-                        │
                         │
                         │
                         │

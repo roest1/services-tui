@@ -26,10 +26,13 @@ pub enum Verb {
     Start,
     ResetFailed,
     Enable,
+    EnableNow,
     Disable,
+    DisableNow,
 }
 
 impl Verb {
+    /// The row's name: the words that follow `systemctl` or `podman`, as typed.
     pub fn word(self) -> &'static str {
         match self {
             Self::DaemonReload => "daemon-reload",
@@ -39,7 +42,9 @@ impl Verb {
             Self::Start => "start",
             Self::ResetFailed => "reset-failed",
             Self::Enable => "enable",
+            Self::EnableNow => "enable --now",
             Self::Disable => "disable",
+            Self::DisableNow => "disable --now",
         }
     }
 
@@ -54,7 +59,9 @@ impl Verb {
             }
             Self::ResetFailed => "Forgets that it failed, and how often it tried. Starts nothing.",
             Self::Enable => "Starts it at every boot. It is not started now.",
+            Self::EnableNow => "Starts it at every boot, and starts it now.",
             Self::Disable => "It no longer starts at boot. If it is running, it keeps running.",
+            Self::DisableNow => "It no longer starts at boot, and it is stopped now.",
         }
     }
 
@@ -99,10 +106,31 @@ pub fn verbs(p: &HashMap<String, String>) -> Vec<Verb> {
         "failed" => out.extend([Verb::Start, Verb::ResetFailed]),
         _ => out.push(Verb::Start),
     }
+    // `--now` only where it has something to start or stop: anywhere else it
+    // would be a second row for what the row above it does.
     match get("UnitFileState") {
-        "enabled" | "enabled-runtime" => out.push(Verb::Disable),
-        "disabled" | "linked" => out.push(Verb::Enable),
+        "enabled" | "enabled-runtime" => {
+            out.push(Verb::Disable);
+            if out.contains(&Verb::Stop) {
+                out.push(Verb::DisableNow);
+            }
+        }
+        "disabled" | "linked" => {
+            out.push(Verb::Enable);
+            if out.contains(&Verb::Start) {
+                out.push(Verb::EnableNow);
+            }
+        }
         _ => {}
+    }
+    out
+}
+
+/// What follows `systemctl` for a verb on a unit, a word an argument.
+fn words(verb: Verb, name: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = verb.word().split(' ').collect();
+    if verb != Verb::DaemonReload {
+        out.push(name);
     }
     out
 }
@@ -189,11 +217,7 @@ impl Act {
             State::Container(..) => return Cmd::new(["podman", verb.word(), &self.name]),
         };
         let root = manager == Manager::System && unsafe { libc::geteuid() } != 0;
-        match verb {
-            Verb::DaemonReload => Cmd::systemctl(manager, [verb.word()]),
-            _ => Cmd::systemctl(manager, [verb.word(), &self.name]),
-        }
-        .sudo(root)
+        Cmd::systemctl(manager, words(verb, &self.name)).sudo(root)
     }
 
     fn missing(&self) -> bool {
@@ -391,8 +415,8 @@ impl Screen for Act {
             out.extend(wrapped(self.does(verb), cells));
             // Your own units and containers carry no one's ssh.
             let system = matches!(self.state, State::Unit(Manager::System, _));
-            let cuts =
-                matches!(verb, Verb::Stop | Verb::Restart) && system && carries_ssh(&self.name);
+            let stops = matches!(verb, Verb::Stop | Verb::Restart | Verb::DisableNow);
+            let cuts = stops && system && carries_ssh(&self.name);
             if cuts && std::env::var_os("SSH_CONNECTION").is_some() {
                 out.push(String::new());
                 let why = "You are here over ssh, and this can cut you off.";
@@ -483,7 +507,7 @@ mod tests {
     fn only_what_fits_the_state_is_offered() {
         use Verb::*;
         let p = [("ActiveState", "active"), ("UnitFileState", "enabled")];
-        assert_eq!(verbs(&of(&p)), [Restart, Stop, Disable]);
+        assert_eq!(verbs(&of(&p)), [Restart, Stop, Disable, DisableNow]);
         let p = [
             ("ActiveState", "failed"),
             ("UnitFileState", "static"),
@@ -492,6 +516,33 @@ mod tests {
         assert_eq!(verbs(&of(&p)), [DaemonReload, Start, ResetFailed]);
         // Caught between two tries: stopping it is what ends the loop.
         assert_eq!(verbs(&of(&[("ActiveState", "activating")]))[0], Stop);
+    }
+
+    #[test]
+    fn now_is_offered_where_it_would_start_or_stop_something() {
+        use Verb::*;
+        // A timer that was only enabled runs nothing until the next boot.
+        let p = [("ActiveState", "inactive"), ("UnitFileState", "disabled")];
+        assert_eq!(verbs(&of(&p)), [Start, Enable, EnableNow]);
+        let p = [("ActiveState", "failed"), ("UnitFileState", "disabled")];
+        assert_eq!(verbs(&of(&p)), [Start, ResetFailed, Enable, EnableNow]);
+        // Running already, so there is nothing for `--now` to start.
+        let p = [("ActiveState", "active"), ("UnitFileState", "disabled")];
+        assert_eq!(verbs(&of(&p)), [Restart, Stop, Enable]);
+        // Stopped already, so there is nothing for `--now` to stop.
+        let p = [("ActiveState", "inactive"), ("UnitFileState", "enabled")];
+        assert_eq!(verbs(&of(&p)), [Start, Disable]);
+        let p = [("ActiveState", "activating"), ("UnitFileState", "enabled")];
+        assert_eq!(verbs(&of(&p)), [Stop, Restart, Disable, DisableNow]);
+    }
+
+    #[test]
+    fn now_is_a_word_of_its_own_in_the_one_command() {
+        let c = Cmd::systemctl(Manager::User, words(Verb::EnableNow, "backup.timer"));
+        assert_eq!(c.argv[1..], ["--user", "enable", "--now", "backup.timer"]);
+        assert_eq!(c.shown(), "systemctl --user enable --now backup.timer");
+        let c = Cmd::systemctl(Manager::System, words(Verb::DaemonReload, "web.service"));
+        assert_eq!(c.shown(), "systemctl daemon-reload");
     }
 
     #[test]

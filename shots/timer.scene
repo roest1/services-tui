@@ -1,0 +1,14 @@
+# A timer that is off: turned on for every boot and started, in one command.
+size 130 32
+run services-world --sudo
+wait ingest
+keys t
+wait dnf-makecache
+keys /report<cr>
+keys a
+wait leave it
+keys jjj
+shot 50-enable-now
+keys <cr>
+wait Done
+shot 51-enabled

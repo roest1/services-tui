@@ -1,11 +1,11 @@
  lighthouse  [ systemctl ]  journalctl  podman
 ────────────────────────────────────────────────────────────────────────
-   ▾ yours                                                            1
+   ▾ yours                                                            2
    [ ● backup.timer ]                                            in 12h
+     ○ report.timer
 
    ▾ running                                                          1
      ● dnf-makecache.timer                                       in 25m
-
 
 
 
