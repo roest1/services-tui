@@ -14,7 +14,7 @@ sudo mode is off
 
    sudo remembers by terminal, and only for a few minutes.
 
-   Without sudo mode, start, stop and the rest still work: sudo asks each time.
+   Without sudo mode, start, stop and the rest still work: sudo asks in a box.
    To read every log, run this and log in again:
 
      $ sudo usermod -aG systemd-journal "$USER"

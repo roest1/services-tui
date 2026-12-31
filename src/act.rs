@@ -14,6 +14,7 @@ use crate::sudo::Sudo;
 use crate::text::Text;
 use crate::units::{props_of, unix};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Tick};
 
@@ -148,6 +149,8 @@ pub struct Act {
     /// `None`: to be looked at now.
     looked: Option<Instant>,
     running: Option<(Cmd, Job<Ran>)>,
+    /// What is running in a box, and the file its errors go to.
+    boxed: Option<(Cmd, PathBuf)>,
     last: Option<(Cmd, Output)>,
     sel: usize,
 }
@@ -177,6 +180,7 @@ impl Act {
             look: None,
             looked: Some(Instant::now()),
             running: None,
+            boxed: None,
             last: None,
             sel: 0,
         }
@@ -276,19 +280,56 @@ impl Act {
         let cmd = self.cmd(verb);
         self.wanted = None;
         self.last = None;
-        // Out of sudo mode sudo may ask, and only the real terminal can answer.
-        if cmd.sudo && !self.sudo.on() {
-            // Looked at once the terminal is back. One asked for before would
-            // answer with how it was.
-            self.look = None;
-            self.looked = None;
-            return Flow::Detach(cmd.typed());
+        // Asked in sudo mode too: sudo may have forgotten the password since.
+        // And out of it: with one it remembers, there is nothing to ask.
+        if cmd.sudo && !self.sudo.remembers() {
+            return self.run_in_a_box(cmd);
         }
         let (job, state, name) = (cmd.clone(), self.state.clone(), self.name.clone());
         let work = move || (job.run(), state.looked_again(&name));
         self.running = Some((cmd, Job::new(work)));
         Flow::Retarget
     }
+
+    /// In a box over the screen, a terminal of its own where sudo can ask.
+    fn run_in_a_box(&mut self, cmd: Cmd) -> Flow {
+        match errors_file() {
+            Ok(errors) => {
+                let flow = Flow::EditPty {
+                    title: cmd.shown(),
+                    argv: cmd.boxed(&errors),
+                    result_path: None,
+                };
+                self.boxed = Some((cmd, errors));
+                flow
+            }
+            Err(e) => {
+                let stderr = format!("could not make a file for its errors: {e}");
+                let o = Output {
+                    stderr,
+                    ..Output::default()
+                };
+                self.last = Some((cmd, o));
+                Flow::Retarget
+            }
+        }
+    }
+}
+
+/// An empty file only this user can read. A new one each time, and never one
+/// that is there: in a shared `/tmp` that could be another user's link.
+fn errors_file() -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_nanos());
+    let path = std::env::temp_dir().join(format!("services-{}-{at}", std::process::id()));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    Ok(path)
 }
 
 impl State {
@@ -400,7 +441,9 @@ impl Screen for Act {
             }
             if cmd.sudo && !self.sudo.on() {
                 out.push(String::new());
-                out.push(format!("{DIM}sudo may ask for your password.{OFF}"));
+                out.push(format!(
+                    "{DIM}sudo may ask for your password, in a box.{OFF}"
+                ));
             }
         }
         Pane {
@@ -419,6 +462,21 @@ impl Screen for Act {
             n if n <= choices.len() => self.run(choices[n - 1]),
             _ => Flow::Push(self.log()),
         }
+    }
+
+    /// The box is gone, and what came of it is said where it is in sudo mode.
+    fn answered(&mut self, _: Option<String>) -> Flow {
+        let Some((cmd, errors)) = self.boxed.take() else {
+            return Flow::Continue;
+        };
+        let wrote = std::fs::read_to_string(&errors).unwrap_or_default();
+        // Best effort: what is left behind is a few lines only you can read.
+        let _ = std::fs::remove_file(&errors);
+        self.last = Some((cmd, Output::of_box(&wrote)));
+        // Looked at now. One asked for before would answer with how it was.
+        self.look = None;
+        self.looked = None;
+        Flow::Retarget
     }
 
     fn tick(&mut self) -> Tick {
@@ -504,5 +562,31 @@ mod tests {
             assert!(carries_ssh(n), "{n}");
         }
         assert!(!carries_ssh("web.service"));
+    }
+
+    /// A failed restart after a password was typed: the box is gone by then, so
+    /// the pane is the only place left that can say why.
+    #[test]
+    fn what_a_box_came_to_is_said_in_the_pane() {
+        let cmd = |word: &str| Cmd::systemctl(Manager::System, [word, "web.service"]).sudo(true);
+        let mut act = Act::of(
+            "web.service",
+            State::Unit(Manager::System, HashMap::new()),
+            None,
+            &Sudo::new(),
+        );
+        let mut said = |wrote: &str| {
+            let errors = errors_file().expect("a file");
+            std::fs::write(&errors, wrote).expect("written");
+            act.boxed = Some((cmd("restart"), errors.clone()));
+            assert!(matches!(act.answered(None), Flow::Retarget));
+            assert!(!errors.exists(), "the file was left behind");
+            act.pane(0, 80, 24).lines.join("\n")
+        };
+        let failed = said("Job for web.service failed.\n\n1");
+        assert!(failed.contains("It did not work.") && failed.contains("Job for web"));
+        assert!(said("\n0").contains("Done."));
+        // ctrl-c where the password is asked for ends the shell as well.
+        assert!(said("").contains("It did not work."));
     }
 }

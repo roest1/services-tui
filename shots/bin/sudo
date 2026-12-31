@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # sudo that never asks: `sudo -n -- PROGRAM ...`. With SUDO_ASKS set it is one
-# that would ask, which `-n` forbids.
-[ -z "${SUDO_ASKS:-}" ] || { echo "sudo: a password is required" >&2 && exit 1; }
+# that would ask, which `-n` forbids. Without `-n` it asks on the terminal, as
+# sudo does.
+if [ -n "${SUDO_ASKS:-}" ]; then
+	[ "${1:-}" != -n ] || { echo "sudo: a password is required" >&2 && exit 1; }
+	read -rsp "[sudo] password for sam: " _ </dev/tty 2>/dev/tty
+fi
 while [[ ${1:-} == -* ]]; do shift; done
 AS_ROOT=1 exec "$@"

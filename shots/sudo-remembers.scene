@@ -1,0 +1,11 @@
+# Where sudo remembers the password an action opens no box, sudo mode or not.
+# The service is the one `services.scene` stopped.
+size 100 30
+run services-world
+wait ingest
+keys /ingest<cr>
+keys a
+wait see its log
+keys j<cr>
+wait Done
+shot 64-sudo-remembers
