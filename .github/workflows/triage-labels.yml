@@ -1,0 +1,33 @@
+# Takes triage's labels off a pull request once what they said no longer holds, however it
+# was merged or pushed to. A label left on reads as true: on a merged pull request it muddles
+# the history, and after a push `merge` would vouch for a commit nobody checked.
+# A push to a pull request that conflicts with its base starts no workflow, so it keeps its labels.
+name: triage labels
+
+on:
+  pull_request:
+    types: [closed, synchronize, converted_to_draft]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  drop:
+    name: drop stale labels
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ github.event.action }}
+          LABELS: repos/${{ github.repository }}/issues/${{ github.event.number }}/labels
+        run: |
+          case "$ACTION" in
+            closed) drop='merge|decide|close\?|blocked' ;;
+            # `blocked` waits on another pull request, which a push or a draft does not change.
+            synchronize) drop='merge|decide' ;;
+            converted_to_draft) drop='merge|decide|close\?' ;;
+          esac
+          gh api "$LABELS" --jq '.[].name' | grep -xE "$drop" | while read -r label; do
+            gh api --method DELETE "$LABELS/${label/\?/%3F}" --silent
+          done || [ "${PIPESTATUS[1]}" = 1 ] # grep exits 1 when there is nothing to drop
