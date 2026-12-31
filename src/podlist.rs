@@ -115,12 +115,16 @@ impl PodList {
             .sort_by(|a, b| (a.group(), &a.name).cmp(&(b.group(), &b.name)));
     }
 
-    fn ids(&self) -> Vec<String> {
+    /// What is on each line, by group or by id. The order of the containers
+    /// alone is not enough: one at the edge of its group can go to the group
+    /// beside it with the order as it was, and the lines below it move.
+    fn places(&self) -> Vec<(Option<Group>, Option<String>)> {
         let of = |l: &Line| match l {
-            Line::Container(i) => self.containers.get(*i).map(|c| c.id.clone()),
-            _ => None,
+            Line::Head(g) => (Some(*g), None),
+            Line::Container(i) => (None, self.containers.get(*i).map(|c| c.id.clone())),
+            Line::Blank => (None, None),
         };
-        self.lines.iter().filter_map(of).collect()
+        self.lines.iter().map(of).collect()
     }
 
     fn cmd(&self) -> Cmd {
@@ -451,12 +455,12 @@ impl Screen for PodList {
     fn tick(&mut self) -> Tick {
         if let Some(new) = self.job.as_ref().and_then(Job::take) {
             self.job = None;
-            let before = self.ids();
+            let before = self.places();
             if let Ok(new) = new {
                 self.arrived(new);
             }
             self.lay_out();
-            return match self.ids() == before {
+            return match self.places() == before {
                 true => Tick::Changed,
                 false => Tick::Retarget,
             };
@@ -493,5 +497,42 @@ mod tests {
         assert!(loops(&at(1, false), &mut seen));
         assert!(loops(&at(1, false), &mut seen));
         assert!(!loops(&at(1, true), &mut seen));
+    }
+
+    /// The cursor is on `web` as another container of the same group fails.
+    /// They keep their order, and the lines do not: `web` is two further down.
+    #[test]
+    fn the_cursor_stays_on_its_container_when_another_changes_group() {
+        let container = |name: &str, exit_code| Container {
+            id: name.into(),
+            name: name.into(),
+            state: "exited".into(),
+            exit_code,
+            ..Container::default()
+        };
+        let arrive = |list: &mut PodList, exit_code| {
+            let containers = vec![container("api", exit_code), container("web", 0)];
+            list.asked = Some(Instant::now());
+            list.job = Some(Job::new(move || Snapshot {
+                containers,
+                error: None,
+            }));
+            loop {
+                let said = list.tick();
+                if list.job.is_none() {
+                    return said;
+                }
+                std::thread::yield_now();
+            }
+        };
+        let mut list = PodList::new(Sudo::new());
+        arrive(&mut list, 0);
+        list.focus(2);
+        assert_eq!(list.container(2).map(|c| c.name.as_str()), Some("web"));
+        assert!(matches!(arrive(&mut list, 1), Tick::Retarget));
+        let at = list.initial_sel();
+        assert_eq!(list.container(at).map(|c| c.name.as_str()), Some("web"));
+        // Nothing moved: the list is only drawn again.
+        assert!(matches!(arrive(&mut list, 1), Tick::Changed));
     }
 }

@@ -38,6 +38,8 @@ enum Line {
 struct Detail {
     props: HashMap<String, String>,
     log: Vec<Entry>,
+    /// What was said in place of the log, when it could not be read.
+    refused: Option<String>,
 }
 
 pub struct UnitList {
@@ -275,9 +277,12 @@ fn detail((manager, name): &Key, sudo: bool) -> Detail {
         "json",
     ])
     .sudo(sudo);
+    let log = log.run();
     Detail {
         props: props_of(&shown.run().stdout),
-        log: log.run().stdout.lines().filter_map(entry).collect(),
+        log: log.stdout.lines().filter_map(entry).collect(),
+        // Nothing found is an exit of 1 with nothing said.
+        refused: (!log.ok && !log.stderr.is_empty()).then_some(log.stderr),
     }
 }
 
@@ -296,6 +301,18 @@ pub fn why(p: &HashMap<String, String>) -> Option<String> {
             "It failed too many times in a row, so systemd stopped trying. The log below says \
              why it failed. After fixing that, start it."
                 .into()
+        }
+        // The result is of any command in its file, the status of the main
+        // program alone: nothing for a mount or a socket, which have none. 0 does
+        // not clear the program: with `Type=forking`, ExecStart= itself is not the
+        // main one.
+        "exit-code" | "signal" | "core-dump" if status == "0" => {
+            "One of the commands in its file failed. It may not be the program itself but \
+             ExecStartPre=, ExecStop= or another like them. Its log says more."
+                .into()
+        }
+        "exit-code" | "signal" | "core-dump" if status.is_empty() => {
+            "A command it runs failed. Its log says more.".into()
         }
         "exit-code" => match status {
             "203" => "Its program could not be run: not there, or not executable.".into(),
@@ -532,6 +549,14 @@ impl Screen for UnitList {
             if self.sudo.blind() && !u.user {
                 let said = "The system's log is closed to you. S for sudo mode.";
                 out.extend(wrapped(said, cells).iter().map(|l| colour(YEL, l)));
+            } else if let Some(e) = &d.refused {
+                out.extend(wrapped(e, cells).iter().map(|l| colour(RED, l)));
+                // sudo forgets the password after a while, with sudo mode on.
+                if self.sudo.on() && e.starts_with("sudo:") {
+                    let said = "So its log was not read. S leaves sudo mode, and S again says \
+                                how to have it back.";
+                    out.extend(wrapped(said, cells).iter().map(|l| colour(YEL, l)));
+                }
             } else if !d.props.is_empty() {
                 out.push(colour(FAINT, "nothing in the log"));
             }
@@ -617,12 +642,12 @@ impl Screen for UnitList {
     fn tick(&mut self) -> Tick {
         if let Some(new) = self.job.as_ref().and_then(Job::take) {
             self.job = None;
-            let before: Vec<Key> = self.keys();
+            let before = self.places();
             if let Ok(new) = new {
                 self.arrived(new);
             }
             self.lay_out();
-            return match self.keys() == before {
+            return match self.places() == before {
                 true => Tick::Changed,
                 false => Tick::Retarget,
             };
@@ -658,13 +683,16 @@ impl Screen for UnitList {
 }
 
 impl UnitList {
-    /// The units in the order they are listed.
-    fn keys(&self) -> Vec<Key> {
+    /// What is on each line. The order of the units alone is not enough: one
+    /// at the edge of its group can go to the group beside it with the order
+    /// as it was, and the lines below it move.
+    fn places(&self) -> Vec<(Option<Group>, Option<Key>)> {
         let of = |l: &Line| match l {
-            Line::Unit(i) => self.units.get(*i).map(Unit::key),
-            _ => None,
+            Line::Head(g) => (Some(*g), None),
+            Line::Unit(i) => (None, self.units.get(*i).map(Unit::key)),
+            Line::Blank => (None, None),
         };
-        self.lines.iter().filter_map(of).collect()
+        self.lines.iter().map(of).collect()
     }
 }
 
@@ -699,6 +727,64 @@ mod tests {
         };
         assert!(loops(&waiting, &mut seen));
         assert!(loops(&at("active", 0), &mut seen));
+    }
+
+    /// The cursor is on `web` as another service of the same group fails. The
+    /// units keep their order, and the lines do not: `web` is two further down.
+    #[test]
+    fn the_cursor_stays_on_its_unit_when_another_changes_group() {
+        let unit = |name: &str, active: &str| Unit {
+            name: format!("{name}.service"),
+            active: active.into(),
+            local: true,
+            ..Unit::default()
+        };
+        let units = |api| vec![unit("api", api), unit("web", "active")];
+        let arrive = |list: &mut UnitList, units| {
+            list.asked = Some(Instant::now());
+            list.job = Some(Job::new(move || Snapshot {
+                units,
+                ..Snapshot::default()
+            }));
+            loop {
+                let said = list.tick();
+                if list.job.is_none() {
+                    return said;
+                }
+                std::thread::yield_now();
+            }
+        };
+        let mut list = UnitList::new(Sudo::new());
+        arrive(&mut list, units("active"));
+        let web = |l: &UnitList| {
+            let is = |i: &usize| l.unit(*i).is_some_and(|u| u.name == "web.service");
+            (0..l.lines.len()).find(is)
+        };
+        assert_eq!(web(&list), Some(2));
+        list.focus(2);
+        assert!(matches!(arrive(&mut list, units("failed")), Tick::Retarget));
+        assert_eq!((web(&list), list.initial_sel()), (Some(4), 4));
+        // Nothing moved: the list is only drawn again.
+        assert!(matches!(arrive(&mut list, units("failed")), Tick::Changed));
+    }
+
+    #[test]
+    fn a_status_of_0_is_not_given_as_the_error() {
+        // `ExecStartPre=` failed, so the main program has not run. Or ExecStart=
+        // did, with `Type=forking`: the two cannot be told apart by these.
+        for result in ["exit-code", "signal", "core-dump"] {
+            let w = why(&of(&[("Result", result), ("ExecMainStatus", "0")])).unwrap();
+            assert!(
+                w.contains("ExecStartPre=") && !w.contains("status 0"),
+                "{w}"
+            );
+            assert!(!w.contains("signal 0"), "{w}");
+        }
+        // A mount or a socket has no main program at all.
+        let w = why(&of(&[("Result", "exit-code")])).unwrap();
+        assert_eq!(w, "A command it runs failed. Its log says more.");
+        let w = why(&of(&[("Result", "signal"), ("ExecMainStatus", "9")])).unwrap();
+        assert!(w.contains("signal 9"), "{w}");
     }
 
     #[test]

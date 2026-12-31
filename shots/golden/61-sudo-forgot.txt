@@ -1,0 +1,30 @@
+ lighthouse  sudo  [ systemctl ]  journalctl  podman
+────────────────────────────────────────────────────────────────────────────────────────────────────
+   ▾ failing           1 │backup.service
+   [ ✗ backup ]      12h │Nightly backup
+                         │
+   ▾ yours             2 │failed (failed) for 12h, since 00:00:00
+     ● chart         12d │Its program could not be run: not there, or not executable.
+     ○ ingest            │
+                         │at boot  if another unit asks, static
+   ▾ running           6 │by       backup.timer
+     ● NetworkManager    │file     /etc/systemd/system/backup.service
+     ● chronyd           │
+     ● crond             │sudo: a password is required
+     ● rsyslog           │So its log was not read. S leaves sudo mode, and S again says how to
+     ● sshd              │have it back.
+     ● systemd-journald  │
+                         │
+   ▾ not running       2 │
+     ○ debug-shell       │
+     ○ kdump             │
+                         │
+                         │
+                         │
+                         │
+                         │
+                         │
+ enter log · a act · r restart · c its file      │
+ t service · u system and user · S sudo          │  $ systemctl status backup
+ k at the top row reaches the tabs · / filter    │
+ y copy · < collapse · ctrl-c quit               │

@@ -1,0 +1,8 @@
+# Sudo mode is on, and sudo has forgotten the password since: the log was not
+# read, which is not the same as nothing in it.
+size 100 30
+run env SUDO_FORGETS=1 services-world
+wait ingest
+keys S
+wait password is required
+shot 61-sudo-forgot

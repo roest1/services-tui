@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # sudo that never asks: `sudo -n -- PROGRAM ...`. With SUDO_ASKS set it is one
-# that would ask, which `-n` forbids.
-[ -z "${SUDO_ASKS:-}" ] || { echo "sudo: a password is required" >&2 && exit 1; }
+# that would ask, which `-n` forbids. With SUDO_FORGETS it asks for everything
+# but `true`, which is what turns sudo mode on: the password has run out since.
+refuse() { echo "sudo: a password is required" >&2 && exit 1; }
+[ -z "${SUDO_ASKS:-}" ] || refuse
 while [[ ${1:-} == -* ]]; do shift; done
+[ -z "${SUDO_FORGETS:-}" ] || [ "$1" = true ] || refuse
 AS_ROOT=1 exec "$@"
