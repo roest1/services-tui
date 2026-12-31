@@ -28,5 +28,5 @@ report.timer
                         │
                         │
                         │
- h drops --now · enter does what the row says · / filter        │  $ sudo systemctl enable --now report.timer
- y copy · < collapse · - back · ctrl-c quit                     │
+ h drops --now · enter runs it · / filter · y copy · < collapse │  $ sudo systemctl enable --now report.timer
+ - back · ctrl-c quit                                           │

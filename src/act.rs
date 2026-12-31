@@ -393,12 +393,14 @@ impl Screen for Act {
     }
 
     fn footer(&self) -> String {
-        let flag = match (self.takes_now(), self.now) {
-            (false, _) => "",
-            (true, false) => "l adds --now \u{b7} ",
-            (true, true) => "h drops --now \u{b7} ",
-        };
-        format!("{flag}enter does what the row says")
+        // As long as the line it takes the place of: a longer one wrapped, and
+        // the bottom of the screen jumped as the cursor reached the row.
+        match (self.takes_now(), self.now) {
+            (false, _) => "enter does what the row says",
+            (true, false) => "l adds --now \u{b7} enter runs it",
+            (true, true) => "h drops --now \u{b7} enter runs it",
+        }
+        .into()
     }
 
     fn focus(&mut self, sel: usize) {
