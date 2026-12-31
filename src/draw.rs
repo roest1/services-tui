@@ -13,6 +13,8 @@ pub const GRN: u8 = 150;
 pub const BLU: u8 = 110;
 pub const GRY: u8 = 245;
 pub const FAINT: u8 = 240;
+/// tui-core's cursor color.
+pub const PINK: u8 = 211;
 
 pub fn colour(index: u8, text: &str) -> String {
     format!("\x1b[38;5;{index}m{text}{OFF}")

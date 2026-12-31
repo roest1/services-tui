@@ -35,16 +35,27 @@ argued once.
 The words are those of `systemctl --help` (systemd 262, 2026-12-30), and not all are in
 older releases, such as RHEL 9's 252.
 
-**Flags.** `--now` is offered. The rest are not yet.
+**Flags.** An action with flags is marked `--`, and its flags are beside it, under what it
+does: `l` goes to them and `space` turns one on. The row then says the flags that `enter` on it
+will run, and moving to another row drops them. These are offered, each with the argument made
+against it, for if one is to come out again:
 
-| Flag, and on what | Against offering it | Reverses it |
+| Flag, and on what | Against offering it |
+| --- | --- |
+| `--runtime`, on `enable`, `disable` | Undone by the next reboot, so seldom what is meant |
+| `--force`, on `enable` | Replaces a link that is there, which the screen does not show first |
+| `--no-reload`, on `enable`, `disable` | Leaves systemd behind its files, which `daemon-reload` then has to mend |
+| `--no-block`, on `start`, `stop`, `restart`, `reload` | The screen already runs them without waiting on them |
+| `--job-mode`, on the same | For scripts and for debugging a queue of jobs |
+| `--show-transaction`, on the same | For debugging what else a job pulls in |
+
+Not offered:
+
+| Flag | Why | Reverses it |
 | --- | --- | --- |
-| `--runtime`, on `enable`, `disable`, `mask` | Undone by the next reboot, so seldom what is meant | Trying a change that a reboot should undo |
-| `--force`, on `enable`, `link` | Replaces a link that is there, which the screen cannot show first | A screen that names the link it replaces |
-| `--no-reload`, on `enable`, `disable` | Leaves systemd behind its files, which `daemon-reload` then has to mend | Changing many units before one reload |
-| `--no-block`, on `start`, `stop`, `restart` | The screen already runs them without waiting on them | A unit whose job holds the row for minutes |
-| `--job-mode`, on the same | For scripts and for debugging a queue of jobs | A job that will not start because another is queued |
-| `--show-transaction`, on the same | Debugging what else a job pulls in | Wanting to see that before running it |
+| `--wait`, on `start`, `restart` | Holds the command until the service stops again, which for most is never | A way to leave a command running and come back to it |
+| `--global`, on `enable`, `disable` | Acts on every user of the machine, from a screen that shows yours | A screen that says whom it acts on |
+| `--verbose`, `--quiet`, `--no-warn` | Only change what is printed | Output that is missed |
 
 **Verbs.** Missing on a unit: `mask`, `unmask`, `kill` (with `--signal`, `--kill-whom`),
 `freeze`, `thaw`, `clean`, `reenable`, `preset`, `revert`, `edit`, `set-property`,
@@ -52,9 +63,12 @@ older releases, such as RHEL 9's 252.
 been made against any. `isolate` and `mask` can cut a machine off, so they need the warning
 `stop` has.
 
-**Flags combine** (`enable --runtime --now`), and the row shows one choice at a time, so
-each useful combination is a step of its own. Past about four steps, the row needs flags
-that are turned on one by one instead.
+**How flags are picked.** Flags combine (`enable --runtime --now`), so each is turned on by
+itself. Tried and rejected:
+
+- **A list in a popup, opened by `l`.** The flags were out of sight until it was opened, and it
+  covered what the action does, which changes with them.
+- **One choice on the row, stepped through.** Each useful combination is a step of its own.
 
 ## `enter`, `a` and the log
 

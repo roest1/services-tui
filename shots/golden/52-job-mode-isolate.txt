@@ -1,0 +1,32 @@
+report.timer
+   leave it as it is               │inactive (dead) for 24h
+   start     --job-mode=isolate    │
+   enable     --                   │Starts it now. It does not start at the next boot unless it is enabled.
+   see its log                     │
+                                   │You are here over ssh, and this can cut you off.
+                                   │
+                                   │space sets a flag, enter goes back
+                                   │  · --no-block          does not wait for it
+                                   │  · --show-transaction  lists its jobs
+                                   │[ ✓ --job-mode          =isolate ]
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+ j/k move · enter picks · h back to the list · / filter         │  $ sudo systemctl start --job-mode=isolate report.timer
+ y copy · - back · ctrl-c quit                                  │

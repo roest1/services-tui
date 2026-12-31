@@ -1,32 +1,32 @@
 ingest.service
-   leave it as it is    │activating (auto-restart) for 4s
- [ stop ]               │
-   restart              │Stops it now. If it is enabled, it starts again at the next boot.
-   disable     --now    │
-   see its log          │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
+   leave it as it is               │activating (auto-restart) for 4s
+[  stop     --                    ]│
+   restart     --                  │Stops it now. If it is enabled, it starts again at the next boot.
+   disable     --                  │
+   see its log                     │l to set flags
+                                   │  · --no-block          does not wait for it
+                                   │  · --show-transaction  lists its jobs
+                                   │  · --job-mode          jobs already queued
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
  enter does what the row says · / filter · y copy · < collapse  │  $ sudo systemctl stop ingest.service
  - back · ctrl-c quit                                           │

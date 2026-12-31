@@ -1,0 +1,24 @@
+sshd.service
+   leave it as it is
+[  restart     --no-block                                              ]
+   reload     --
+   stop     --
+   disable     --
+   see its log
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ l opens what is beside this · enter does what the row says · / filter
+ y copy · - back · ctrl-c quit
+              $ sudo systemctl restart --no-block sshd.service

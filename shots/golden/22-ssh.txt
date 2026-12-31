@@ -7,6 +7,10 @@ sshd.service
 
  sudo may ask for your password.
 
+ space sets a flag, enter goes back
+ [ · --no-block          does not wait for it ]
+   · --show-transaction  lists its jobs
+   · --job-mode          jobs already queued
 
 
 
@@ -15,10 +19,6 @@ sshd.service
 
 
 
-
-
-
-
- j/k scroll · ctrl-d/u page · h back to the list · line 1 of 0
- / filter · y copy · - back · ctrl-c quit
+ j/k move · enter picks · h back to the list · / filter · y copy
+ - back · ctrl-c quit
               $ sudo systemctl restart sshd.service

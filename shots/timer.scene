@@ -9,15 +9,34 @@ keys a
 wait leave it
 keys jj
 shot 50-enable
+# `l` goes to the flags of the row, under what it does. All off.
 keys l
-shot 50-enable-now
-# Off again once the cursor leaves the row.
+wait enter goes back
+shot 50-flags
+keys <space>
+keys j<space>
+shot 50-flags-on
+# `enter` there goes back to the row, which says them. It runs nothing.
+keys <cr>
+wait l to set flags
+shot 50-flags-back
+# Off again once the cursor leaves the row, in the row and the command.
 keys jk
 shot 50-enable-left
-# And `h` drops it.
-keys lh
-shot 50-enable-h
-keys l
+# A flag with values lists them in a menu, at its own line.
+keys kljj<space>
+wait cancels every
+shot 52-job-mode
+keys jjjj<cr>
+shot 52-job-mode-isolate
+keys <cr>jk
+# On, and run.
+keys jl<space><cr>
 keys <cr>
 wait Done
 shot 51-enabled
+# What a command says on stdout is shown too.
+keys jlj<space><cr>
+keys <cr>
+wait Enqueued
+shot 53-transaction

@@ -6,7 +6,7 @@
 //! `podman`, systemd would only start it again.
 
 use crate::cmd::{Cmd, Job, Manager, Output};
-use crate::draw::{colour, now, span, wrapped, DIM, GRN, OFF, RED, YEL};
+use crate::draw::{colour, now, span, wrapped, BOLD, DIM, FAINT, GRN, OFF, PINK, RED, YEL};
 use crate::journal::Filter;
 use crate::log::Log;
 use crate::podman::{self, Container};
@@ -15,7 +15,7 @@ use crate::text::Text;
 use crate::units::{props_of, unix};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tui_core::{Action, CommandLine, Flow, Pane, Row, Screen, Tick};
+use tui_core::{Action, Column, CommandLine, Flow, Pane, Row, Screen, Tick};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -26,9 +26,7 @@ pub enum Verb {
     Start,
     ResetFailed,
     Enable,
-    EnableNow,
     Disable,
-    DisableNow,
 }
 
 impl Verb {
@@ -42,9 +40,7 @@ impl Verb {
             Self::Start => "start",
             Self::ResetFailed => "reset-failed",
             Self::Enable => "enable",
-            Self::EnableNow => "enable --now",
             Self::Disable => "disable",
-            Self::DisableNow => "disable --now",
         }
     }
 
@@ -59,9 +55,16 @@ impl Verb {
             }
             Self::ResetFailed => "Forgets that it failed, and how often it tried. Starts nothing.",
             Self::Enable => "Starts it at every boot. It is not started now.",
-            Self::EnableNow => "Starts it at every boot, and starts it now.",
             Self::Disable => "It no longer starts at boot. If it is running, it keeps running.",
-            Self::DisableNow => "It no longer starts at boot, and it is stopped now.",
+        }
+    }
+
+    /// What it does with `--now`, where that is another thing.
+    fn does_now(self) -> &'static str {
+        match self {
+            Self::Enable => "Starts it at every boot, and starts it now.",
+            Self::Disable => "It no longer starts at boot, and it is stopped now.",
+            _ => self.does(),
         }
     }
 
@@ -87,17 +90,202 @@ pub fn container_verbs(c: &Container) -> Vec<Verb> {
     }
 }
 
-/// The verb with `--now`, where the flag would start or stop something: `None`
-/// where it would do what the verb alone does.
+/// The cells of a verb and what follows it: `--` where no flag is on, or the
+/// ones that are, padded or cut so that every row with flags is one width. The
+/// column is as wide as its widest row, so without this the divider moved as a
+/// flag was turned on. A row has 25 cells for it in the narrowest column two
+/// are shown in, 36 wide, beside the brackets and the space between.
+const ROOM: usize = 25;
+
+/// A flag `systemctl` takes after a verb, set on the lines under what the verb
+/// does.
 ///
-/// Not a row of its own: it is a flag on the row of its verb, which `l` turns
-/// on. As a second row it read as the same thing twice.
-fn with_now(verb: Verb, choices: &[Verb]) -> Option<Verb> {
-    match verb {
-        Verb::Enable if choices.contains(&Verb::Start) => Some(Verb::EnableNow),
-        Verb::Disable if choices.contains(&Verb::Stop) => Some(Verb::DisableNow),
-        _ => None,
+/// What was left out, and why it may come back: `docs/ideas.md`.
+pub struct Flag {
+    pub name: &'static str,
+    /// What `--name=` can be, picked from a menu. Empty for a flag that is only
+    /// on or off.
+    values: &'static [Value],
+    /// Short: the pane it is in has 42 cells in the narrowest window with two
+    /// columns.
+    does: &'static str,
+}
+
+/// A value of a flag, and what it does.
+type Value = (&'static str, &'static str);
+
+const fn flag(name: &'static str, does: &'static str) -> Flag {
+    Flag {
+        name,
+        values: &[],
+        does,
     }
+}
+
+const NOW_STARTS: Flag = flag("--now", "starts it now as well");
+const NOW_STOPS: Flag = flag("--now", "stops it now as well");
+const RUNTIME: Flag = flag("--runtime", "until the next reboot");
+const FORCE: Flag = flag("--force", "replaces an existing link");
+const NO_RELOAD: Flag = flag("--no-reload", "systemd rereads nothing");
+const NO_BLOCK: Flag = flag("--no-block", "does not wait for it");
+const TRANSACTION: Flag = flag("--show-transaction", "lists its jobs");
+
+const fn job_mode(values: &'static [Value]) -> Flag {
+    Flag {
+        name: "--job-mode",
+        values,
+        does: "jobs already queued",
+    }
+}
+
+const FAIL: Value = ("fail", "fails if it would reverse a queued job");
+const LENIENT: Value = ("lenient", "fails if it would disturb a busy unit");
+const IRREVERSIBLY: Value = ("replace-irreversibly", "nothing may replace the job after");
+const ISOLATE: Value = ("isolate", "stops every other unit");
+const NO_DEPENDENCIES: Value = ("ignore-dependencies", "this unit only, at once");
+const NO_REQUIREMENTS: Value = ("ignore-requirements", "this unit only, still in order");
+const FLUSH: Value = ("flush", "cancels every queued job");
+const TRIGGERING: Value = ("triggering", "also stops what would start it");
+const RESTART_DEPENDENCIES: Value = ("restart-dependencies", "restarts what it depends on");
+
+/// `replace` is not among them: it is what happens without the flag, and the
+/// menu's first line. `isolate` and `restart-dependencies` are for a start
+/// only, `triggering` for a stop.
+const JOB_START: Flag = job_mode(&[
+    FAIL,
+    LENIENT,
+    IRREVERSIBLY,
+    ISOLATE,
+    NO_DEPENDENCIES,
+    NO_REQUIREMENTS,
+    FLUSH,
+    RESTART_DEPENDENCIES,
+]);
+const JOB_STOP: Flag = job_mode(&[
+    FAIL,
+    LENIENT,
+    IRREVERSIBLY,
+    NO_DEPENDENCIES,
+    NO_REQUIREMENTS,
+    FLUSH,
+    TRIGGERING,
+]);
+const JOB: Flag = job_mode(&[
+    FAIL,
+    LENIENT,
+    IRREVERSIBLY,
+    NO_DEPENDENCIES,
+    NO_REQUIREMENTS,
+    FLUSH,
+]);
+
+/// The flags of a unit's verb, where `choices` are the verbs offered with it.
+/// `--now` is left out where it would do what the verb alone does: there is
+/// nothing to start or stop.
+pub fn flags(verb: Verb, choices: &[Verb]) -> Vec<&'static Flag> {
+    const START: &[Flag] = &[NO_BLOCK, TRANSACTION, JOB_START];
+    const STOP: &[Flag] = &[NO_BLOCK, TRANSACTION, JOB_STOP];
+    const OTHER: &[Flag] = &[NO_BLOCK, TRANSACTION, JOB];
+    const ENABLE: &[Flag] = &[NOW_STARTS, RUNTIME, FORCE, NO_RELOAD];
+    const DISABLE: &[Flag] = &[NOW_STOPS, RUNTIME, NO_RELOAD];
+    let (all, now): (&'static [Flag], bool) = match verb {
+        Verb::Start => (START, true),
+        Verb::Stop => (STOP, true),
+        Verb::Restart | Verb::Reload => (OTHER, true),
+        Verb::Enable => (ENABLE, choices.contains(&Verb::Start)),
+        Verb::Disable => (DISABLE, choices.contains(&Verb::Stop)),
+        Verb::DaemonReload | Verb::ResetFailed => (&[], true),
+    };
+    all.iter().filter(|f| now || f.name != "--now").collect()
+}
+
+/// Which flags are on: a flag's name, and 1 or, for one with values, which of
+/// them counted from 1.
+type On = Vec<(&'static str, usize)>;
+
+fn step_of(on: &On, flag: &Flag) -> usize {
+    on.iter().find(|(n, _)| *n == flag.name).map_or(0, |o| o.1)
+}
+
+/// Off for 0.
+fn set(on: &mut On, flag: &Flag, step: usize) {
+    on.retain(|(n, _)| *n != flag.name);
+    if step > 0 {
+        on.push((flag.name, step));
+    }
+}
+
+fn value_of(flag: &Flag, step: usize) -> Option<&'static str> {
+    let at = step.checked_sub(1)?;
+    flag.values.get(at).map(|v| v.0)
+}
+
+/// The flags that are on, as typed and in the order they are listed in.
+fn typed_on(on: &On, flags: &[&Flag]) -> Vec<String> {
+    let typed = |f: &&Flag| {
+        let step = step_of(on, f);
+        (step > 0).then(|| match value_of(f, step) {
+            Some(value) => format!("{}={value}", f.name),
+            None => f.name.into(),
+        })
+    };
+    flags.iter().filter_map(typed).collect()
+}
+
+/// What a row says after its verb: what `ROOM` leaves it.
+/// In a window with one column (`alone`) there is no divider to move, so
+/// nothing is padded or cut here and the flags have the whole line.
+fn after_verb(verb: Verb, on: &[String], alone: bool) -> String {
+    let room = ROOM - verb.word().len();
+    let said = match on.is_empty() {
+        true => "--".to_string(),
+        false => on.join(" "),
+    };
+    if alone {
+        return said;
+    }
+    match said.chars().count() > room {
+        true => said.chars().take(room - 1).chain(['\u{2026}']).collect(),
+        false => format!("{said:room$}"),
+    }
+}
+
+/// Whether the window is one column, which tui-core makes it under 80 cells.
+fn alone() -> bool {
+    tui_core::term::Terminal::size().is_ok_and(|(cols, _)| cols < 80)
+}
+
+/// A line of the pane for each flag: whether it is on, and what it does or the
+/// value picked. `at` is the one the cursor is on, which is drawn here and not
+/// by tui-core: its brackets take the colors out of a line, and the mark's is
+/// what says on.
+fn flag_lines(on: &On, flags: &[&Flag], at: Option<usize>) -> Vec<String> {
+    let widest = flags.iter().map(|f| f.name.len()).max().unwrap_or(0);
+    let line = |(i, f): (usize, &&Flag)| {
+        let step = step_of(on, f);
+        let mark = match step > 0 {
+            true => colour(PINK, "\u{2713}"),
+            false => colour(FAINT, "\u{b7}"),
+        };
+        let does = value_of(f, step).map_or(f.does.to_string(), |v| format!("={v}"));
+        let name = format!("{:widest$}", f.name);
+        match at == Some(i) {
+            true => {
+                let (open, close) = (colour(PINK, "["), colour(PINK, "]"));
+                format!("{open} {mark} {BOLD}{name}{OFF}  {DIM}{does}{OFF} {close}")
+            }
+            false => format!("  {mark} {name}  {DIM}{does}{OFF}"),
+        }
+    };
+    flags.iter().enumerate().map(line).collect()
+}
+
+/// The menu of a flag's values, the first of which is no flag at all.
+fn value_lines(flag: &Flag) -> Vec<String> {
+    let all = std::iter::once(&("replace", "the default: no flag")).chain(flag.values);
+    let widest = all.clone().map(|v| v.0.len()).max().unwrap_or(0);
+    all.map(|(value, does)| format!("{value:widest$}  {DIM}{does}{OFF}"))
+        .collect()
 }
 
 /// What makes sense for a unit in this state, the likeliest first.
@@ -127,11 +315,13 @@ pub fn verbs(p: &HashMap<String, String>) -> Vec<Verb> {
     out
 }
 
-/// What follows `systemctl` for a verb on a unit, a word an argument.
-fn words(verb: Verb, name: &str) -> Vec<&str> {
-    let mut out: Vec<&str> = verb.word().split(' ').collect();
+/// What follows `systemctl` for a verb on a unit: the verb, its flags, and the
+/// unit.
+fn words(verb: Verb, flags: Vec<String>, name: &str) -> Vec<String> {
+    let mut out = vec![verb.word().to_string()];
+    out.extend(flags);
     if verb != Verb::DaemonReload {
-        out.push(name);
+        out.push(name.into());
     }
     out
 }
@@ -179,9 +369,22 @@ pub struct Act {
     running: Option<(Cmd, Job<Ran>)>,
     last: Option<(Cmd, Output)>,
     sel: usize,
-    /// Whether `--now` is on for the row under the cursor. Off again once the
-    /// cursor leaves it, so none runs that was turned on and forgotten.
-    now: bool,
+    /// The flags on for the row under the cursor. Off again once the cursor
+    /// leaves it, so none runs that was turned on and forgotten.
+    on: On,
+    /// Flags were dropped by the cursor leaving, and a row still says them.
+    stale: bool,
+    /// What `alone` said when the rows were last made.
+    alone: bool,
+    /// The lines of the last pane that are flags.
+    stops: Vec<usize>,
+    /// Which of them the cursor is on, while the keys are in the pane.
+    stop: usize,
+    in_pane: bool,
+    /// `enter` on a flag goes back to the row it is a flag of.
+    back: bool,
+    /// The flag whose menu of values is open.
+    menu: Option<usize>,
 }
 
 impl Act {
@@ -211,18 +414,26 @@ impl Act {
             running: None,
             last: None,
             sel: 0,
-            now: false,
+            on: On::new(),
+            stale: false,
+            alone: false,
+            stops: Vec::new(),
+            stop: 0,
+            in_pane: false,
+            back: false,
+            menu: None,
         }
     }
 
-    fn cmd(&self, verb: Verb) -> Cmd {
+    /// The command of a verb, with the flags that are on for it.
+    fn cmd(&self, verb: Verb, on: Vec<String>) -> Cmd {
         let manager = match &self.state {
             State::Unit(m, _) => *m,
             // Yours, so podman needs no sudo.
             State::Container(..) => return Cmd::new(["podman", verb.word(), &self.name]),
         };
         let root = manager == Manager::System && unsafe { libc::geteuid() } != 0;
-        Cmd::systemctl(manager, words(verb, &self.name)).sudo(root)
+        Cmd::systemctl(manager, words(verb, on, &self.name)).sudo(root)
     }
 
     fn missing(&self) -> bool {
@@ -243,19 +454,24 @@ impl Act {
     }
 
     /// The verb of a row: the first leaves things alone, the last is the log.
-    /// With `--now` if that is on for it.
     fn verb(&self, sel: usize) -> Option<Verb> {
-        let choices = self.choices();
-        let verb = choices.get(sel.checked_sub(1)?).copied()?;
-        let flagged = with_now(verb, &choices).filter(|_| self.now && sel == self.sel);
-        Some(flagged.unwrap_or(verb))
+        self.choices().get(sel.checked_sub(1)?).copied()
     }
 
-    /// Whether the row under the cursor has a `--now` to turn on or off.
-    fn takes_now(&self) -> bool {
-        let choices = self.choices();
-        let at = self.sel.checked_sub(1).and_then(|i| choices.get(i));
-        at.is_some_and(|v| with_now(*v, &choices).is_some())
+    /// The flags of a row's verb: none for a container's.
+    fn flags_at(&self, sel: usize) -> Vec<&'static Flag> {
+        match (&self.state, self.verb(sel)) {
+            (State::Unit(..), Some(verb)) => flags(verb, &self.choices()),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The flags on for a row, as typed: none but for the one under the cursor.
+    fn on_at(&self, sel: usize) -> Vec<String> {
+        match sel == self.sel {
+            true => typed_on(&self.on, &self.flags_at(sel)),
+            false => Vec::new(),
+        }
     }
 
     fn does(&self, verb: Verb) -> &'static str {
@@ -313,8 +529,8 @@ impl Act {
     }
 
     fn run(&mut self, verb: Verb) -> Flow {
-        let cmd = self.cmd(verb);
-        self.now = false;
+        let cmd = self.cmd(verb, self.on_at(self.sel));
+        self.on.clear();
         self.wanted = None;
         self.last = None;
         // Out of sudo mode sudo may ask, and only the real terminal can answer.
@@ -369,23 +585,27 @@ impl Screen for Act {
             "leave it as it is"
         };
         let mut out = vec![Row::leaf(back)];
-        let choices = self.choices();
-        out.extend(choices.iter().enumerate().map(|(i, v)| {
-            match with_now(*v, &choices) {
-                Some(on) if self.now && i + 1 == self.sel => Row::leaf(on.word()),
-                // Dim, after the verb: there to be turned on.
-                Some(_) => Row {
-                    detail: Some("--now".into()),
-                    ..Row::leaf(v.word())
-                },
-                None => Row::leaf(v.word()),
-            }
-        }));
+        self.alone = alone();
+        for (i, verb) in self.choices().into_iter().enumerate() {
+            let flagged = !self.flags_at(i + 1).is_empty();
+            out.push(Row {
+                detail: flagged.then(|| after_verb(verb, &self.on_at(i + 1), self.alone)),
+                ..Row::leaf(verb.word())
+            });
+        }
         out.push(Row::leaf("see its log"));
         out
     }
 
+    /// The flags after a verb are part of what `enter` runs.
+    fn wide_cursor(&self) -> bool {
+        true
+    }
+
     fn initial_sel(&self) -> usize {
+        if self.back {
+            return self.sel;
+        }
         let at = |w| self.choices().iter().position(|v| *v == w);
         // One that is not running has nothing to restart, and is started.
         let wanted = self.wanted.and_then(|w| at(w).or_else(|| at(Verb::Start)));
@@ -393,19 +613,16 @@ impl Screen for Act {
     }
 
     fn footer(&self) -> String {
-        // As long as the line it takes the place of: a longer one wrapped, and
-        // the bottom of the screen jumped as the cursor reached the row.
-        match (self.takes_now(), self.now) {
-            (false, _) => "enter does what the row says",
-            (true, false) => "l adds --now \u{b7} enter runs it",
-            (true, true) => "h drops --now \u{b7} enter runs it",
-        }
-        .into()
+        "enter does what the row says".into()
     }
 
     fn focus(&mut self, sel: usize) {
-        self.now &= sel == self.sel;
+        if sel != self.sel {
+            self.stale |= !self.on.is_empty();
+            self.on.clear();
+        }
         self.sel = sel;
+        self.back = false;
     }
 
     /// What `enter` runs. Where it changes nothing, what would be typed to see
@@ -415,7 +632,7 @@ impl Screen for Act {
             return Some(cmd.line());
         }
         if let Some(verb) = self.verb(self.sel) {
-            return Some(self.cmd(verb).line().acts(true));
+            return Some(self.cmd(verb, self.on_at(self.sel)).line().acts(true));
         }
         let log = self.sel > 0;
         let cmd = match &self.state {
@@ -430,6 +647,7 @@ impl Screen for Act {
     fn pane(&mut self, sel: usize, cols: u16, _: u16) -> Pane {
         let cells = (cols as usize).saturating_sub(2);
         let mut out = vec![self.said(), String::new()];
+        self.stops.clear();
         if let Some((cmd, _)) = &self.running {
             out.push(format!("$ {}", cmd.shown()));
             out.push(format!("{DIM}running\u{2026}{OFF}"));
@@ -439,20 +657,32 @@ impl Screen for Act {
                 true => colour(GRN, "Done."),
                 false => colour(RED, "It did not work."),
             });
-            let said = o.stderr.lines().flat_map(|l| wrapped(l, cells));
-            out.extend(said);
+            // What was asked for, such as `--show-transaction`'s jobs, is on
+            // stdout, and what went wrong on stderr.
+            let said = o.stdout.lines().chain(o.stderr.lines());
+            out.extend(said.flat_map(|l| wrapped(l, cells)));
             if let Some(w) = self.why().filter(|_| !o.ok) {
                 out.extend(wrapped(&w, cells).iter().map(|l| colour(YEL, l)));
             }
             out.push(String::new());
         }
         if let Some(verb) = self.verb(sel) {
-            let cmd = self.cmd(verb);
-            out.extend(wrapped(self.does(verb), cells));
+            let on = self.on_at(sel);
+            let now = on.iter().any(|f| f == "--now");
+            let isolates = on.iter().any(|f| f == "--job-mode=isolate");
+            let cmd = self.cmd(verb, on);
+            let does = if now {
+                verb.does_now()
+            } else {
+                self.does(verb)
+            };
+            out.extend(wrapped(does, cells));
             // Your own units and containers carry no one's ssh.
             let system = matches!(self.state, State::Unit(Manager::System, _));
-            let stops = matches!(verb, Verb::Stop | Verb::Restart | Verb::DisableNow);
-            let cuts = stops && system && carries_ssh(&self.name);
+            let stops =
+                matches!(verb, Verb::Stop | Verb::Restart) || (verb == Verb::Disable && now);
+            // `isolate` stops whatever the unit does not ask for, sshd among it.
+            let cuts = system && (isolates || (stops && carries_ssh(&self.name)));
             if cuts && std::env::var_os("SSH_CONNECTION").is_some() {
                 out.push(String::new());
                 let why = "You are here over ssh, and this can cut you off.";
@@ -462,6 +692,17 @@ impl Screen for Act {
                 out.push(String::new());
                 out.push(format!("{DIM}sudo may ask for your password.{OFF}"));
             }
+            let flags = self.flags_at(sel);
+            if !flags.is_empty() {
+                let keys = match self.in_pane {
+                    true => "space sets a flag, enter goes back",
+                    false => "l to set flags",
+                };
+                out.extend([String::new(), format!("{DIM}{keys}{OFF}")]);
+                self.stops = (out.len()..out.len() + flags.len()).collect();
+                let at = self.in_pane.then_some(self.stop);
+                out.extend(flag_lines(&self.on, &flags, at));
+            }
         }
         Pane {
             image: None,
@@ -469,17 +710,61 @@ impl Screen for Act {
         }
     }
 
+    fn pane_stops(&self) -> Vec<usize> {
+        self.stops.clone()
+    }
+
+    fn keys_in(&mut self, column: Option<Column>) {
+        self.in_pane = column == Some(Column::Pane);
+        // tui-core starts at the first stop, and tells only of a move from there.
+        self.stop = 0;
+    }
+
+    fn pane_at(&mut self, stop: usize) {
+        self.stop = stop;
+    }
+
+    fn cursor_drawn(&self) -> bool {
+        self.in_pane && !self.stops.is_empty()
+    }
+
+    fn on_pane_stop(&mut self, sel: usize, stop: usize, action: Action) -> Flow {
+        let flags = self.flags_at(sel);
+        let Some(flag) = flags.get(stop) else {
+            return Flow::Continue;
+        };
+        match action {
+            Action::Key(' ') if flag.values.is_empty() => {
+                let step = step_of(&self.on, flag);
+                set(&mut self.on, flag, usize::from(step == 0));
+                Flow::Dirty
+            }
+            Action::Key(' ') => {
+                self.menu = Some(stop);
+                Flow::Menu {
+                    items: value_lines(flag),
+                    at: step_of(&self.on, flag),
+                }
+            }
+            Action::Activate => {
+                self.back = true;
+                Flow::Focus(Column::List)
+            }
+            _ => Flow::Continue,
+        }
+    }
+
+    fn chosen(&mut self, item: Option<usize>) -> Flow {
+        let flags = self.flags_at(self.sel);
+        let flag = self.menu.take().and_then(|at| flags.get(at));
+        if let (Some(flag), Some(step)) = (flag, item) {
+            set(&mut self.on, flag, step);
+        }
+        Flow::Dirty
+    }
+
     fn on_action(&mut self, action: Action, sel: usize) -> Flow {
         match action {
-            // A second `l` is not taken, and goes on into the pane.
-            Action::Open if !self.now && self.takes_now() => {
-                self.now = true;
-                Flow::Dirty
-            }
-            Action::Close if self.now => {
-                self.now = false;
-                Flow::Dirty
-            }
             Action::Activate => match self.verb(sel) {
                 _ if sel == 0 => Flow::Pop,
                 Some(verb) => self.run(verb),
@@ -490,6 +775,11 @@ impl Screen for Act {
     }
 
     fn tick(&mut self) -> Tick {
+        // The rows are not asked for again when the cursor moves.
+        // Nor when the window is made wider or narrower.
+        if std::mem::take(&mut self.stale) || alone() != self.alone {
+            return Tick::Changed;
+        }
         if let Some((cmd, job)) = &self.running {
             if let Some(done) = job.take() {
                 let (o, after) = done.unwrap_or_default();
@@ -520,7 +810,7 @@ impl Screen for Act {
                         if self.choices() == before {
                             return Tick::Changed;
                         }
-                        self.now = false;
+                        self.on.clear();
                         return Tick::Retarget;
                     }
                 }
@@ -566,30 +856,60 @@ mod tests {
     #[test]
     fn now_is_offered_where_it_would_start_or_stop_something() {
         use Verb::*;
-        let flags = |active, file| {
+        let now = |active, file| {
             let v = verbs(&of(&[("ActiveState", active), ("UnitFileState", file)]));
-            v.iter()
-                .filter_map(|x| with_now(*x, &v))
-                .collect::<Vec<_>>()
+            let has = |x: &&Verb| flags(**x, &v).iter().any(|f| f.name == "--now");
+            v.iter().filter(has).copied().collect::<Vec<_>>()
         };
         // A timer that was only enabled runs nothing until the next boot.
-        assert_eq!(flags("inactive", "disabled"), [EnableNow]);
-        assert_eq!(flags("failed", "disabled"), [EnableNow]);
+        assert_eq!(now("inactive", "disabled"), [Enable]);
+        assert_eq!(now("failed", "disabled"), [Enable]);
         // Running already, so there is nothing for `--now` to start.
-        assert_eq!(flags("active", "disabled"), []);
+        assert_eq!(now("active", "disabled"), []);
         // Stopped already, so there is nothing for `--now` to stop.
-        assert_eq!(flags("inactive", "enabled"), []);
-        assert_eq!(flags("active", "enabled"), [DisableNow]);
-        assert_eq!(flags("activating", "enabled"), [DisableNow]);
+        assert_eq!(now("inactive", "enabled"), []);
+        assert_eq!(now("active", "enabled"), [Disable]);
+        assert_eq!(now("activating", "enabled"), [Disable]);
     }
 
     #[test]
-    fn now_is_a_word_of_its_own_in_the_one_command() {
-        let c = Cmd::systemctl(Manager::User, words(Verb::EnableNow, "backup.timer"));
-        assert_eq!(c.argv[1..], ["--user", "enable", "--now", "backup.timer"]);
-        assert_eq!(c.shown(), "systemctl --user enable --now backup.timer");
-        let c = Cmd::systemctl(Manager::System, words(Verb::DaemonReload, "web.service"));
-        assert_eq!(c.shown(), "systemctl daemon-reload");
+    fn flags_go_between_the_verb_and_the_unit_in_the_one_command() {
+        let all = flags(Verb::Enable, &[Verb::Start, Verb::Enable]);
+        let mut on = On::new();
+        // Turned on last first, and typed in the order listed.
+        set(&mut on, all[1], 1);
+        set(&mut on, all[0], 1);
+        let words = words(Verb::Enable, typed_on(&on, &all), "backup.timer");
+        let c = Cmd::systemctl(Manager::User, words);
+        assert_eq!(
+            c.shown(),
+            "systemctl --user enable --now --runtime backup.timer"
+        );
+    }
+
+    #[test]
+    fn a_value_is_picked_from_the_menu_and_replace_is_no_flag() {
+        let mut on = On::new();
+        set(&mut on, &JOB, 1);
+        assert_eq!(typed_on(&on, &[&JOB]), ["--job-mode=fail"]);
+        // The menu's lines are the values' own places: replace first.
+        assert!(value_lines(&JOB)[0].starts_with("replace "));
+        assert_eq!(value_lines(&JOB).len(), JOB.values.len() + 1);
+        set(&mut on, &JOB, 0);
+        assert!(on.is_empty());
+    }
+
+    #[test]
+    fn a_row_is_as_wide_with_flags_as_without() {
+        let long = ["--now", "--runtime", "--force"].map(String::from);
+        for verb in [Verb::Stop, Verb::Enable, Verb::Restart] {
+            for on in [&long[..0], &long[..1], &long[..]] {
+                let cells = verb.word().len() + after_verb(verb, on, false).chars().count();
+                assert_eq!(cells, ROOM);
+            }
+        }
+        assert!(after_verb(Verb::Enable, &long, false).ends_with('\u{2026}'));
+        assert!(after_verb(Verb::Enable, &long, true).ends_with("--force"));
     }
 
     #[test]

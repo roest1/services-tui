@@ -180,6 +180,9 @@ case "$user$verb $*" in
 "stop ingest.service")
 	[ -n "${AS_ROOT:-}" ] || { echo "Access denied" >&2 && exit 4; }
 	touch "$stopped" ;;
+"restart --show-transaction report.timer")
+	[ -n "${AS_ROOT:-}" ] || { echo "Access denied" >&2 && exit 4; }
+	echo "Enqueued anchor job 4711 report.timer/restart." ;;
 "enable --now report.timer")
 	[ -n "${AS_ROOT:-}" ] || { echo "Access denied" >&2 && exit 4; }
 	touch "$enabled" ;;

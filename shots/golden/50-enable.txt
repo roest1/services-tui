@@ -1,32 +1,32 @@
 report.timer
-   leave it as it is    │inactive (dead) for 24h
-   start                │
- [ enable ]   --now     │Starts it at every boot. It is not started now.
-   see its log          │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
- l adds --now · enter runs it · / filter · y copy · < collapse  │  $ sudo systemctl enable report.timer
+   leave it as it is               │inactive (dead) for 24h
+   start     --                    │
+[  enable     --                  ]│Starts it at every boot. It is not started now.
+   see its log                     │
+                                   │l to set flags
+                                   │  · --now        starts it now as well
+                                   │  · --runtime    until the next reboot
+                                   │  · --force      replaces an existing link
+                                   │  · --no-reload  systemd rereads nothing
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+ enter does what the row says · / filter · y copy · < collapse  │  $ sudo systemctl enable report.timer
  - back · ctrl-c quit                                           │

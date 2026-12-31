@@ -1,0 +1,32 @@
+report.timer
+   leave it as it is               │inactive (dead) for 24h
+   start     --                    │
+[  enable     --now --runtime     ]│Starts it at every boot, and starts it now.
+   see its log                     │
+                                   │l to set flags
+                                   │  ✓ --now        starts it now as well
+                                   │  ✓ --runtime    until the next reboot
+                                   │  · --force      replaces an existing link
+                                   │  · --no-reload  systemd rereads nothing
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+ enter does what the row says · / filter · y copy · < collapse  │  $ sudo systemctl enable --now --runtime report.timer
+ - back · ctrl-c quit                                           │

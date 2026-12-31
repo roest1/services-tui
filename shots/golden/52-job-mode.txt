@@ -1,0 +1,32 @@
+report.timer
+   leave it as it is               │inactive (dead) for 24h
+   start     --                    │
+   enable     --                   │Starts it now. It does not start at the next boot unless it is enabled.
+   see its log                     │
+                                   │space sets a flag, enter goes back
+                                   │  · --no-block          does not wait for it
+                                   │  · --show-transaction  lists its jobs
+                                   │[ · --job-mode          jobs already queued ]
+                                   🮇▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▎
+                                   🮇 [ replace               the default: no flag ]                   ▎
+                                   🮇   fail                  fails if it would reverse a queued job   ▎
+                                   🮇   lenient               fails if it would disturb a busy unit    ▎
+                                   🮇   replace-irreversibly  nothing may replace the job after        ▎
+                                   🮇   isolate               stops every other unit                   ▎
+                                   🮇   ignore-dependencies   this unit only, at once                  ▎
+                                   🮇   ignore-requirements   this unit only, still in order           ▎
+                                   🮇   flush                 cancels every queued job                 ▎
+                                   🮇   restart-dependencies  restarts what it depends on              ▎
+                                   🮇▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▎
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+ j/k move · enter pick · esc close · ctrl-c quit                │  $ sudo systemctl start report.timer
