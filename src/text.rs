@@ -1,5 +1,5 @@
-//! A screen of text: a unit's file, every field of a log line, or something to
-//! be told.
+//! A screen of text: a unit's file, every field of a log line, a container's
+//! log, or something to be told.
 
 use crate::cmd::{Cmd, Job, Output};
 use crate::draw::{clock, colour, day, now, wrapped, BLU, BOLD, DIM, FAINT, OFF, RED};
