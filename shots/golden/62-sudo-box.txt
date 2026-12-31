@@ -1,0 +1,30 @@
+ingest.service
+   leave it as it is    │activating (auto-restart) for 4s
+ [ stop ]               │
+   restar╭─ sudo systemctl stop ingest.service ───────────────────────────────────────────╮
+   disabl│[sudo] password for sam:                                                        │
+   see it│                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         │                                                                                │
+         ╰──────────────────────────────────────────────────────── :wq save · :q! cancel ─╯
+                        │
+                        │
+                                                 │  $ sudo systemctl stop ingest.service
+                                                 │

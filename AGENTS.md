@@ -38,8 +38,14 @@ What is wanted and not built, with why: `docs/ideas.md`.
 - **Your own logs are never read through sudo.** As root, `journalctl --user` is root's log and
   `--user-unit` matches root's units, so yours came back empty.
 - **`sudo -n`, always, inside the screen.** A password prompt would be drawn over it and wait
-  for keys it never gets. Without sudo mode a command goes to the real terminal (`Flow::Detach`).
-- **sudo is tried when `S` is pressed and not at the start:** a refusal is written to the
+  for keys it never gets. A command that sudo would ask for runs in a box (`Flow::EditPty`), a
+  terminal of its own, and nothing here leaves for the shell.
+- **sudo is tried without asking before a box is opened** (`Sudo::remembers`), in sudo mode and
+  out of it. sudo remembers a password by terminal and a box is a new one, so a box asks even
+  right after `sudo -v`. It is also how sudo mode acts once sudo has forgotten the password.
+- **What went wrong in a box is said in the pane, not in the box.** tui-core closes a box whose
+  program fails after a key, and a typed password is a key: a failed restart went unread.
+- **sudo is tried when `S` is pressed or an action needs it, and not at the start:** a refusal is written to the
   machine's security log.
 - **Nothing on a timer runs sudo.** A server's security log gets a line for each.
 - **A log's process is ended with TERM, not KILL.** Under sudo it is sudo that is signalled, and

@@ -1,0 +1,30 @@
+ingest.service
+ [ back ]               │activating (auto-restart) for 4s
+   stop                 │
+   restart              │$ sudo systemctl start ingest.service
+   disable              │Done.
+   see its log          │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ enter does what the row says · / filter         │  $ systemctl status ingest.service
+ y copy · < collapse · - back · ctrl-c quit      │

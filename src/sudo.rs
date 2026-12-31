@@ -3,7 +3,7 @@
 //! This program never runs as root itself. Only the one command that needs it
 //! does, so nothing else on the screen can do more than you can.
 
-use crate::cmd::Cmd;
+use crate::cmd::{Cmd, Output};
 use crate::text::Text;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -46,19 +46,29 @@ impl Sudo {
         }
     }
 
+    /// Whether sudo would run something now without asking. Only for a key
+    /// that acts: a refusal is written to the machine's security log.
+    pub fn remembers(&self) -> bool {
+        asked().ok
+    }
+
     pub fn try_on(&self) -> Result<(), Vec<String>> {
         if unsafe { libc::geteuid() } == 0 {
             return Err(vec![
                 "You are root already, so there is nothing to turn on.".into(),
             ]);
         }
-        let asked = Cmd::new(["true"]).sudo(true).run();
+        let asked = asked();
         if asked.ok {
             self.on.set(true);
             return Ok(());
         }
         Err(refused(&asked.stderr))
     }
+}
+
+fn asked() -> Output {
+    Cmd::new(["true"]).sudo(true).run()
 }
 
 /// What is said when `sudo -n true` was refused: what was tried, how to have
@@ -87,7 +97,7 @@ fn refused(said: &str) -> Vec<String> {
         "",
         "sudo remembers by terminal, and only for a few minutes.",
         "",
-        "Without sudo mode, start, stop and the rest still work: sudo asks each time.",
+        "Without sudo mode, start, stop and the rest still work: sudo asks in a box.",
         "To read every log, run this and log in again:",
         "",
         "  $ sudo usermod -aG systemd-journal \"$USER\"",

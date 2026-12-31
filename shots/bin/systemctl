@@ -167,6 +167,9 @@ case "$user$verb $*" in
 		WantedBy=multi-user.target
 	END
 	;;
+"start ingest.service")
+	[ -n "${AS_ROOT:-}" ] || { echo "Access denied" >&2 && exit 4; }
+	rm -f "$stopped" ;;
 "stop ingest.service")
 	[ -n "${AS_ROOT:-}" ] || { echo "Access denied" >&2 && exit 4; }
 	touch "$stopped" ;;

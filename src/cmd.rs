@@ -4,6 +4,7 @@
 //! a person would type. So the screen can always name the command behind it, and
 //! a test replaces the machine by putting other programs first on PATH.
 
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use tui_core::CommandLine;
@@ -27,6 +28,19 @@ pub struct Output {
     pub ok: bool,
     pub stdout: String,
     pub stderr: String,
+}
+
+impl Output {
+    /// What `Cmd::boxed` left in its file. With no status in it the box was
+    /// ended before the command was, and that is a failure.
+    pub fn of_box(wrote: &str) -> Self {
+        let (said, status) = wrote.rsplit_once('\n').unwrap_or((wrote, ""));
+        Self {
+            ok: status == "0",
+            stdout: String::new(),
+            stderr: said.trim().to_string(),
+        }
+    }
 }
 
 impl Cmd {
@@ -68,10 +82,22 @@ impl Cmd {
         CommandLine::new(sudo.into_iter().chain(self.argv.iter().map(|w| quoted(w))))
     }
 
-    /// For the real terminal, where sudo can ask for a password.
-    pub fn typed(&self) -> Vec<String> {
-        let sudo = self.sudo.then(|| "sudo".to_string());
-        sudo.into_iter().chain(self.argv.iter().cloned()).collect()
+    /// For a box, which is a terminal, so sudo can ask for a password there.
+    ///
+    /// What the command says went wrong goes to `errors`, with its exit status
+    /// on the last line, for `Output::of_box`. The box closes as the command
+    /// ends, and an error left in it would go with it. sudo asks on the
+    /// terminal itself, so its question is still seen.
+    ///
+    /// The words are arguments of the shell and no part of its script, so
+    /// nothing in them is read as shell.
+    pub fn boxed(&self, errors: &Path) -> Vec<String> {
+        let script = r#""$@" 2>"$0"; printf '\n%s' "$?" >>"$0""#;
+        let mut argv = vec!["sh".to_string(), "-c".into(), script.into()];
+        argv.push(errors.display().to_string());
+        argv.extend(self.sudo.then(|| "sudo".to_string()));
+        argv.extend(self.argv.iter().cloned());
+        argv
     }
 
     /// `sudo -n`, because there is nobody to ask from in here: a password
@@ -154,7 +180,27 @@ mod tests {
             c.shown(),
             r"sudo journalctl --since '1 hour ago' -g 'it'\''s'"
         );
-        assert_eq!(c.typed()[..2], ["sudo", "journalctl"]);
+        let boxed = c.boxed(Path::new("errors"));
+        assert_eq!(boxed[3..6], ["errors", "sudo", "journalctl"]);
+    }
+
+    #[test]
+    fn a_box_leaves_what_went_wrong_and_how_it_ended() {
+        let errors = std::env::temp_dir().join(format!("services-boxed-{}", std::process::id()));
+        let run = |argv: &[&str]| {
+            let argv = Cmd::new(argv.iter().copied()).boxed(&errors);
+            let ran = Command::new(&argv[0]).args(&argv[1..]).output();
+            assert!(ran.expect("sh").status.success(), "the box would stay open");
+            Output::of_box(&std::fs::read_to_string(&errors).expect("the file"))
+        };
+        let o = run(&["sh", "-c", "echo no such unit >&2; exit 5"]);
+        assert!(!o.ok);
+        assert_eq!(o.stderr, "no such unit");
+        assert!(run(&["true"]).ok);
+        // Nothing in a word is read as shell.
+        let o = run(&["ls", "/no/$(echo such)/'folder"]);
+        assert!(!o.ok && o.stderr.contains("$(echo such)"), "{}", o.stderr);
+        let _ = std::fs::remove_file(&errors);
     }
 
     #[test]

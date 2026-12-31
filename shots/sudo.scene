@@ -5,3 +5,16 @@ wait ingest
 keys S
 wait sudo -v
 shot 60-sudo-asks
+
+# Without sudo mode an action still works, in a box where sudo can ask. The
+# service is the one `sudo-remembers.scene` started.
+keys -
+keys /ingest<cr>
+keys a
+wait see its log
+keys j<cr>
+wait password for sam
+shot 62-sudo-box
+keys secret<cr>
+wait Done
+shot 63-sudo-box-done

@@ -5,7 +5,7 @@ sshd.service
 
  You are here over ssh, and this can cut you off.
 
- sudo may ask for your password.
+ sudo may ask for your password, in a box.
 
 
 

@@ -22,9 +22,7 @@
 
 `S` runs what needs root through `sudo`. `services` itself never runs as root. On many servers the system's log is closed without this, and the screen says so.
 
-It needs sudo not to ask for a password, because nothing inside the screen can answer one. Where sudo asks:
-
-To have sudo mode anyway, quit `services`, then in the same terminal:
+It needs sudo not to ask for a password. Where sudo asks, quit `services`, then in the same terminal:
 
 ```bash
 # starts in sudo mode
@@ -38,7 +36,7 @@ $ services
 
 sudo remembers by terminal, and forgets a few minutes after the last command that used it, unless the machine is [set otherwise](https://www.sudo.ws/docs/man/sudoers.man/#timestamp_type).
 
-- Without sudo mode, starting and stopping still works: sudo asks in the terminal, each time.
+- Starting and stopping works without sudo mode too. If sudo remembers your password it is not asked for, and otherwise sudo asks for it in a box over the screen, each time.
 - For logs, join the group that may read them: `sudo usermod -aG systemd-journal "$USER"`, then log in again.
 
 The list of units is never read with sudo, and a log is one `sudo` call for as long as it is open. Resting the cursor on a unit in sudo mode is one more.
