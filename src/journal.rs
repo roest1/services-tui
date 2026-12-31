@@ -118,14 +118,25 @@ impl Filter {
         if self.live() {
             add(&["-f"]);
         }
-        // As root, `--user` is root's own log, and `--user-unit` matches root's
-        // units: yours are read as you.
-        let yours = self.from == From::User
-            || self
-                .unit
-                .as_ref()
-                .is_some_and(|u| u.0 == Some(Manager::User));
-        Cmd::new(a).sudo(sudo && !yours)
+        Cmd::new(a).sudo(sudo && !self.yours())
+    }
+
+    /// Whether only your own log is asked for, which is read as you. As root,
+    /// `--user` is root's own log, and `--user-unit` matches root's units.
+    fn yours(&self) -> bool {
+        let unit = self.unit.as_ref();
+        self.from == From::User || unit.is_some_and(|u| u.0 == Some(Manager::User))
+    }
+
+    /// One line of this log with every field: the command as a person would
+    /// type it, and the one whose answer a program reads. Through sudo only
+    /// where the log itself is: a line you could read as you needs no root.
+    pub fn whole_line(&self, cursor: &str, sudo: bool) -> (Cmd, Cmd) {
+        let sudo = sudo && !self.yours();
+        let at = format!("--cursor={cursor}");
+        let shown = Cmd::new(["journalctl", "-o", "verbose", "-n", "1", &at]);
+        let read = Cmd::new(["journalctl", "-n", "1", "-q", "--all", "-o", "json", &at]);
+        (shown.sudo(sudo), read.sudo(sudo))
     }
 
     /// The same command, answering in a form a program reads.
@@ -421,6 +432,25 @@ mod tests {
         assert!(!user.cmd(true).sudo);
         let typed = Filter::of_unit(None, "web").cmd(false).shown();
         assert_eq!(typed, "journalctl -u web --user-unit web -b -f");
+    }
+
+    #[test]
+    fn a_line_of_your_own_log_is_opened_without_sudo() {
+        let through_sudo = |f: Filter| {
+            let (shown, read) = f.whole_line("s=1", true);
+            assert_eq!(shown.sudo, read.sudo);
+            read.sudo
+        };
+        let user = Filter {
+            from: From::User,
+            ..Filter::default()
+        };
+        assert!(!through_sudo(user));
+        assert!(!through_sudo(Filter::of_unit(Some(Manager::User), "web")));
+        assert!(through_sudo(Filter::of_unit(Some(Manager::System), "web")));
+        // The machine's log, read as root: a line in it may be another user's.
+        assert!(through_sudo(Filter::default()));
+        assert!(!Filter::default().whole_line("s=1", false).1.sudo);
     }
 
     #[test]
