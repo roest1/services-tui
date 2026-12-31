@@ -617,12 +617,12 @@ impl Screen for UnitList {
     fn tick(&mut self) -> Tick {
         if let Some(new) = self.job.as_ref().and_then(Job::take) {
             self.job = None;
-            let before: Vec<Key> = self.keys();
+            let before = self.places();
             if let Ok(new) = new {
                 self.arrived(new);
             }
             self.lay_out();
-            return match self.keys() == before {
+            return match self.places() == before {
                 true => Tick::Changed,
                 false => Tick::Retarget,
             };
@@ -658,13 +658,16 @@ impl Screen for UnitList {
 }
 
 impl UnitList {
-    /// The units in the order they are listed.
-    fn keys(&self) -> Vec<Key> {
+    /// What is on each line. The order of the units alone is not enough: one
+    /// at the edge of its group can go to the group beside it with the order
+    /// as it was, and the lines below it move.
+    fn places(&self) -> Vec<(Option<Group>, Option<Key>)> {
         let of = |l: &Line| match l {
-            Line::Unit(i) => self.units.get(*i).map(Unit::key),
-            _ => None,
+            Line::Head(g) => (Some(*g), None),
+            Line::Unit(i) => (None, self.units.get(*i).map(Unit::key)),
+            Line::Blank => (None, None),
         };
-        self.lines.iter().filter_map(of).collect()
+        self.lines.iter().map(of).collect()
     }
 }
 
@@ -699,6 +702,45 @@ mod tests {
         };
         assert!(loops(&waiting, &mut seen));
         assert!(loops(&at("active", 0), &mut seen));
+    }
+
+    /// The cursor is on `web` as another service of the same group fails. The
+    /// units keep their order, and the lines do not: `web` is two further down.
+    #[test]
+    fn the_cursor_stays_on_its_unit_when_another_changes_group() {
+        let unit = |name: &str, active: &str| Unit {
+            name: format!("{name}.service"),
+            active: active.into(),
+            local: true,
+            ..Unit::default()
+        };
+        let units = |api| vec![unit("api", api), unit("web", "active")];
+        let arrive = |list: &mut UnitList, units| {
+            list.asked = Some(Instant::now());
+            list.job = Some(Job::new(move || Snapshot {
+                units,
+                ..Snapshot::default()
+            }));
+            loop {
+                let said = list.tick();
+                if list.job.is_none() {
+                    return said;
+                }
+                std::thread::yield_now();
+            }
+        };
+        let mut list = UnitList::new(Sudo::new());
+        arrive(&mut list, units("active"));
+        let web = |l: &UnitList| {
+            let is = |i: &usize| l.unit(*i).is_some_and(|u| u.name == "web.service");
+            (0..l.lines.len()).find(is)
+        };
+        assert_eq!(web(&list), Some(2));
+        list.focus(2);
+        assert!(matches!(arrive(&mut list, units("failed")), Tick::Retarget));
+        assert_eq!((web(&list), list.initial_sel()), (Some(4), 4));
+        // Nothing moved: the list is only drawn again.
+        assert!(matches!(arrive(&mut list, units("failed")), Tick::Changed));
     }
 
     #[test]
