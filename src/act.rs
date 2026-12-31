@@ -60,11 +60,25 @@ impl Verb {
         }
     }
 
-    /// What it does with `--now`, where that is another thing.
-    fn does_now(self) -> &'static str {
-        match self {
-            Self::Enable => "Starts it at every boot, and starts it now.",
-            Self::Disable => "It no longer starts at boot, and it is stopped now.",
+    /// What it does with `--now`, `--runtime` or both, where that is another
+    /// thing.
+    fn does_with(self, now: bool, runtime: bool) -> &'static str {
+        match (self, now, runtime) {
+            (Self::Enable, true, false) => "Starts it at every boot, and starts it now.",
+            (Self::Enable, false, true) => {
+                "Enables it until the next reboot only. It is not started now."
+            }
+            (Self::Enable, true, true) => {
+                "Enables it until the next reboot only, and starts it now."
+            }
+            (Self::Disable, true, false) => "It no longer starts at boot, and it is stopped now.",
+            (Self::Disable, false, true) => {
+                "Takes back what enabled it until the next reboot. \
+                 If it is running, it keeps running."
+            }
+            (Self::Disable, true, true) => {
+                "Takes back what enabled it until the next reboot, and it is stopped now."
+            }
             _ => self.does(),
         }
     }
@@ -163,7 +177,6 @@ const fn job_mode(values: &'static [Value]) -> Flag {
 const FAIL: Value = ("fail", "fails if it would reverse a queued job");
 const LENIENT: Value = ("lenient", "fails if a running unit conflicts");
 const IRREVERSIBLY: Value = ("replace-irreversibly", "nothing may replace it");
-const ISOLATE: Value = ("isolate", "stops every other unit");
 const NO_DEPENDENCIES: Value = ("ignore-dependencies", "this unit only, at once");
 const NO_REQUIREMENTS: Value = ("ignore-requirements", "this unit only, in turn");
 const FLUSH: Value = ("flush", "cancels every queued job");
@@ -171,13 +184,13 @@ const TRIGGERING: Value = ("triggering", "also stops what would start it");
 const RESTART_DEPENDENCIES: Value = ("restart-dependencies", "restarts what it needs");
 
 /// `replace` is not among them: it is what happens without the flag, and the
-/// menu's first line. `isolate` and `restart-dependencies` are for a start
-/// only, `triggering` for a stop.
+/// menu's first line. `restart-dependencies` is for a start only, `triggering`
+/// for a stop. `isolate` is left out: systemd refuses it for a unit without
+/// `AllowIsolate=yes`, which is for targets, and none is listed here.
 const JOB_START: Flag = job_mode(&[
     FAIL,
     LENIENT,
     IRREVERSIBLY,
-    ISOLATE,
     NO_DEPENDENCIES,
     NO_REQUIREMENTS,
     FLUSH,
@@ -203,13 +216,14 @@ const JOB: Flag = job_mode(&[
 
 /// The flags of a unit's verb, where `choices` are the verbs offered with it.
 /// `--now` is left out where it would do what the verb alone does: there is
-/// nothing to start or stop.
+/// nothing to start or stop, and `--runtime` on `disable`, where it is never a
+/// choice: see `needs`.
 pub fn flags(verb: Verb, choices: &[Verb]) -> Vec<&'static Flag> {
     const START: &[Flag] = &[NO_BLOCK, TRANSACTION, JOB_START];
     const STOP: &[Flag] = &[NO_BLOCK, TRANSACTION, JOB_STOP];
     const OTHER: &[Flag] = &[NO_BLOCK, TRANSACTION, JOB];
     const ENABLE: &[Flag] = &[NOW_STARTS, RUNTIME, FORCE, NO_RELOAD];
-    const DISABLE: &[Flag] = &[NOW_STOPS, RUNTIME, NO_RELOAD];
+    const DISABLE: &[Flag] = &[NOW_STOPS, NO_RELOAD];
     let (all, now): (&'static [Flag], bool) = match verb {
         Verb::Start => (START, true),
         Verb::Stop => (STOP, true),
@@ -219,6 +233,13 @@ pub fn flags(verb: Verb, choices: &[Verb]) -> Vec<&'static Flag> {
         Verb::DaemonReload | Verb::ResetFailed => (&[], true),
     };
     all.iter().filter(|f| now || f.name != "--now").collect()
+}
+
+/// The flag a verb does nothing without. `disable` takes links out of `/etc`, or
+/// with `--runtime` out of `/run`, and says it went well where there was none: so
+/// what was enabled with `--runtime` stayed enabled, and so did the rest with it.
+fn needs(verb: Verb, file: &str) -> Option<&'static str> {
+    (verb == Verb::Disable && file == "enabled-runtime").then_some(RUNTIME.name)
 }
 
 /// Which flags are on: a flag's name, and 1 or, for one with values, which of
@@ -440,10 +461,11 @@ pub struct Act {
     /// Which of them the cursor is on, while the keys are in the pane.
     stop: usize,
     in_pane: bool,
-    /// `enter` on a flag goes back to the row it is a flag of.
-    back: bool,
-    /// The flag whose menu of values is open.
-    menu: Option<usize>,
+    /// `initial_sel` is asked with the cursor to stay on the row it is on.
+    stay: bool,
+    /// The flag whose menu of values is open, and the verb it is a flag of: the
+    /// rows can change under the menu, and another verb has other values.
+    menu: Option<(Verb, &'static str)>,
 }
 
 impl Act {
@@ -479,7 +501,7 @@ impl Act {
             stops: Vec::new(),
             stop: 0,
             in_pane: false,
-            back: false,
+            stay: false,
             menu: None,
         }
     }
@@ -525,19 +547,62 @@ impl Act {
         }
     }
 
-    /// The flags on for a row, as typed: none but for the one under the cursor.
+    /// The flags on for a row, as typed: the one its verb needs, and for the row
+    /// under the cursor those that were turned on.
     fn on_at(&self, sel: usize) -> Vec<String> {
-        match sel == self.sel {
-            true => typed_on(&self.on, &self.flags_at(sel)),
-            false => Vec::new(),
+        let mut on = Vec::new();
+        if let (State::Unit(_, p), Some(verb)) = (&self.state, self.verb(sel)) {
+            let file = p.get("UnitFileState").map_or("", String::as_str);
+            on.extend(needs(verb, file).map(String::from));
         }
+        if sel == self.sel {
+            on.extend(typed_on(&self.on, &self.flags_at(sel)));
+        }
+        on
     }
 
-    fn does(&self, verb: Verb) -> &'static str {
-        match &self.state {
-            State::Unit(..) => verb.does(),
-            State::Container(..) => verb.does_to_a_container(),
+    /// What a verb does with these flags, in as many lines as with any others
+    /// it can have, so that turning one on does not move the one under the cursor.
+    fn does(&self, verb: Verb, on: &[String], cells: usize) -> Vec<String> {
+        if let State::Container(..) = self.state {
+            return wrapped(verb.does_to_a_container(), cells);
         }
+        let has = |name: &str| on.iter().any(|f| f == name);
+        let mut out = wrapped(verb.does_with(has("--now"), has("--runtime")), cells);
+        for now in [false, true] {
+            // On `disable` it is no choice: see `needs`.
+            for runtime in [has("--runtime"), has("--runtime") != (verb == Verb::Enable)] {
+                let other = wrapped(verb.does_with(now, runtime), cells).len();
+                out.resize(out.len().max(other), String::new());
+            }
+        }
+        out
+    }
+
+    /// The state it is in now. With other rows for it the cursor stays on the
+    /// choice it was on, with its flags, and goes to the row that does nothing
+    /// if there is no such choice any more: on another verb, `enter` would run
+    /// what nobody chose.
+    fn now_in(&mut self, new: State) -> Tick {
+        let (before, verb) = (self.choices(), self.verb(self.sel));
+        self.state = new;
+        let choices = self.choices();
+        if choices == before {
+            return Tick::Changed;
+        }
+        let at = verb.and_then(|v| choices.iter().position(|c| *c == v));
+        self.sel = match (at, self.sel) {
+            (Some(at), _) => at + 1,
+            // The log, which is the last row.
+            (None, sel) if sel == before.len() + 1 => choices.len() + 1,
+            (None, _) => 0,
+        };
+        // `--now` is not offered in every state.
+        let offered = self.flags_at(self.sel);
+        self.on
+            .retain(|(n, _)| offered.iter().any(|f| f.name == *n));
+        self.stay = true;
+        Tick::Retarget
     }
 
     /// The first lines of the pane: its state, and for how long.
@@ -569,6 +634,23 @@ impl Act {
                 colour(c, &k.status)
             }
             State::Container(_, None) => "podman has no such container any more.".into(),
+        }
+    }
+
+    /// What to know before a verb is run over ssh. The same whether `--now` is on
+    /// or not, so that turning it on does not move it.
+    fn cuts_ssh(&self, verb: Verb) -> Option<&'static str> {
+        // Your own units and containers carry no one's ssh.
+        let system = matches!(self.state, State::Unit(Manager::System, _));
+        if !system || !carries_ssh(&self.name) {
+            return None;
+        }
+        match verb {
+            Verb::Stop | Verb::Restart => Some("You are here over ssh, and this can cut you off."),
+            Verb::Disable if self.choices().contains(&Verb::Stop) => {
+                Some("You are here over ssh, and with --now this can cut you off.")
+            }
+            _ => None,
         }
     }
 
@@ -672,7 +754,7 @@ impl Screen for Act {
     }
 
     fn initial_sel(&self) -> usize {
-        if self.back {
+        if self.stay {
             return self.sel;
         }
         let at = |w| self.choices().iter().position(|v| *v == w);
@@ -695,7 +777,7 @@ impl Screen for Act {
             self.on.clear();
         }
         self.sel = sel;
-        self.back = false;
+        self.stay = false;
     }
 
     /// What `enter` runs. Where it changes nothing, what would be typed to see
@@ -720,6 +802,13 @@ impl Screen for Act {
     fn pane(&mut self, sel: usize, cols: u16, _: u16) -> Pane {
         let cells = (cols as usize).saturating_sub(2);
         let mut out = vec![self.said(), String::new()];
+        // Above all that can be long, or it was off the bottom of a small window.
+        if std::env::var_os("SSH_CONNECTION").is_some() {
+            if let Some(cuts) = self.verb(sel).and_then(|v| self.cuts_ssh(v)) {
+                out.extend(wrapped(cuts, cells).iter().map(|l| colour(YEL, l)));
+                out.push(String::new());
+            }
+        }
         self.stops.clear();
         if let Some((cmd, _)) = &self.running {
             out.push(format!("$ {}", cmd.shown()));
@@ -741,26 +830,8 @@ impl Screen for Act {
         }
         if let Some(verb) = self.verb(sel) {
             let on = self.on_at(sel);
-            let now = on.iter().any(|f| f == "--now");
-            let isolates = on.iter().any(|f| f == "--job-mode=isolate");
+            out.extend(self.does(verb, &on, cells));
             let cmd = self.cmd(verb, on);
-            let does = if now {
-                verb.does_now()
-            } else {
-                self.does(verb)
-            };
-            // As many lines with `--now` as without, so that turning it on does not
-            // move the flag under the cursor.
-            let mut does = wrapped(does, cells);
-            let other = [self.does(verb), verb.does_now()].map(|d| wrapped(d, cells).len());
-            does.resize(other[0].max(other[1]), String::new());
-            out.extend(does);
-            // Your own units and containers carry no one's ssh.
-            let system = matches!(self.state, State::Unit(Manager::System, _));
-            let stops =
-                matches!(verb, Verb::Stop | Verb::Restart) || (verb == Verb::Disable && now);
-            // `isolate` stops whatever the unit does not ask for, sshd among it.
-            let cuts = system && (isolates || (stops && carries_ssh(&self.name)));
             if cmd.sudo && !self.sudo.on() {
                 out.push(String::new());
                 out.push(format!("{DIM}sudo may ask for your password.{OFF}"));
@@ -768,17 +839,11 @@ impl Screen for Act {
             let flags = self.flags_at(sel);
             if !flags.is_empty() {
                 out.extend([String::new(), format!("{DIM}Flags{OFF}")]);
-                let at = self.in_pane.then_some(self.stop);
+                // As tui-core has it, when there are fewer flags than there were.
+                let at = self.in_pane.then_some(self.stop.min(flags.len() - 1));
                 let (lines, stops) = flag_lines(&self.on, &flags, at, cols.into());
                 self.stops = stops.iter().map(|at| out.len() + at).collect();
                 out.extend(lines);
-            }
-            // Under the flags: one of them can bring it, and above them it moved
-            // the one under the cursor.
-            if cuts && std::env::var_os("SSH_CONNECTION").is_some() {
-                out.push(String::new());
-                let why = "You are here over ssh, and this can cut you off.";
-                out.extend(wrapped(why, cells).iter().map(|l| colour(YEL, l)));
             }
         }
         Pane {
@@ -791,11 +856,11 @@ impl Screen for Act {
         self.stops.clone()
     }
 
-    fn pane_stop_keys(&self) -> Option<Vec<FooterItem>> {
+    fn pane_stop_keys(&self, stop: usize) -> Option<Vec<FooterItem>> {
         // Few words: on a third row the footer would push the screen up as the
         // keys go into the pane.
         let flags = self.flags_at(self.sel);
-        let space = match flags.get(self.stop)?.values.is_empty() {
+        let space = match flags.get(stop)?.values.is_empty() {
             true => "on/off",
             false => "picks",
         };
@@ -832,14 +897,14 @@ impl Screen for Act {
                 Flow::Dirty
             }
             Action::Key(' ') => {
-                self.menu = Some(stop);
+                self.menu = self.verb(sel).map(|verb| (verb, flag.name));
                 Flow::Menu {
                     items: value_lines(flag, step_of(&self.on, flag)),
                     at: step_of(&self.on, flag),
                 }
             }
             Action::Activate => {
-                self.back = true;
+                self.stay = true;
                 Flow::Focus(Column::List)
             }
             _ => Flow::Continue,
@@ -847,8 +912,9 @@ impl Screen for Act {
     }
 
     fn chosen(&mut self, item: Option<usize>) -> Flow {
-        let flags = self.flags_at(self.sel);
-        let flag = self.menu.take().and_then(|at| flags.get(at));
+        let (verb, flags) = (self.verb(self.sel), self.flags_at(self.sel));
+        let menu = self.menu.take().filter(|(of, _)| verb == Some(*of));
+        let flag = menu.and_then(|(_, name)| flags.into_iter().find(|f| f.name == name));
         if let (Some(flag), Some(step)) = (flag, item) {
             set(&mut self.on, flag, step);
         }
@@ -895,15 +961,7 @@ impl Screen for Act {
                         return Tick::Wake(Duration::from_millis(600));
                     };
                     if new != self.state {
-                        let before = self.choices();
-                        self.state = new;
-                        // With other rows, the one under the cursor is not the
-                        // one that was chosen.
-                        if self.choices() == before {
-                            return Tick::Changed;
-                        }
-                        self.on.clear();
-                        return Tick::Retarget;
+                        return self.now_in(new);
                     }
                 }
             }
@@ -963,6 +1021,85 @@ mod tests {
         assert_eq!(now("inactive", "enabled"), []);
         assert_eq!(now("active", "enabled"), [Disable]);
         assert_eq!(now("activating", "enabled"), [Disable]);
+    }
+
+    fn on_screen(active: &str, file: &str, wanted: Verb) -> Act {
+        let state = unit_in(active, file);
+        let mut act = Act::of("web.service", state, Some(wanted), &Sudo::default());
+        act.focus(act.initial_sel());
+        act
+    }
+
+    fn unit_in(active: &str, file: &str) -> State {
+        let p = [
+            ("LoadState", "loaded"),
+            ("ActiveState", active),
+            ("UnitFileState", file),
+        ];
+        State::Unit(Manager::User, of(&p))
+    }
+
+    fn typed(act: &Act) -> String {
+        act.cmd(act.verb(act.sel).unwrap(), act.on_at(act.sel))
+            .shown()
+    }
+
+    #[test]
+    fn a_unit_that_changes_state_keeps_the_cursor_on_the_verb_and_its_flags() {
+        // Opened with `r`, on a service in a loop: the rows change every few
+        // seconds, and `stop` is not where it was.
+        let mut act = on_screen("activating", "static", Verb::Restart);
+        act.focus(1);
+        assert_eq!(act.verb(act.sel), Some(Verb::Stop));
+        act.on_pane_stop(act.sel, 0, Action::Key(' '));
+        assert!(matches!(
+            act.now_in(unit_in("active", "static")),
+            Tick::Retarget
+        ));
+        act.focus(act.initial_sel());
+        assert_eq!(typed(&act), "systemctl --user stop --no-block web.service");
+        // Stopped by someone else: `start` is not what was chosen.
+        act.now_in(unit_in("inactive", "static"));
+        act.focus(act.initial_sel());
+        assert_eq!((act.sel, act.on.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_value_picked_for_one_verb_is_not_set_on_another() {
+        let mut act = on_screen("inactive", "static", Verb::Start);
+        let menu = act.on_pane_stop(act.sel, 2, Action::Key(' '));
+        assert!(matches!(menu, Flow::Menu { .. }));
+        act.now_in(unit_in("active", "static"));
+        act.focus(1);
+        assert_eq!(act.verb(act.sel), Some(Verb::Restart));
+        act.chosen(Some(8));
+        assert!(act.on.is_empty());
+    }
+
+    #[test]
+    fn what_was_enabled_until_the_reboot_is_disabled_there() {
+        // Without the flag `systemctl` finds nothing in `/etc`, and says it is done.
+        let act = on_screen("active", "enabled-runtime", Verb::Disable);
+        let c = "systemctl --user disable --runtime web.service";
+        assert_eq!(typed(&act), c);
+        // With it, one that is in `/etc` would stay enabled.
+        let act = on_screen("active", "enabled", Verb::Disable);
+        assert_eq!(typed(&act), "systemctl --user disable web.service");
+        let flags = act.flags_at(act.sel);
+        assert!(flags.iter().all(|f| f.name != "--runtime"));
+    }
+
+    #[test]
+    fn a_flag_that_is_turned_on_moves_no_line() {
+        let act = on_screen("inactive", "disabled", Verb::Enable);
+        let on = |flags: &[&str]| flags.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+        for cells in [20, 40, 68, 90] {
+            let lines = |flags: &[&str]| act.does(Verb::Enable, &on(flags), cells).len();
+            let with = [&["--now"][..], &["--runtime"], &["--now", "--runtime"]];
+            assert!(with.iter().all(|f| lines(f) == lines(&[])), "{cells}");
+        }
+        let said = act.does(Verb::Enable, &on(&["--runtime"]), 200);
+        assert!(!said[0].contains("every boot"), "{said:?}");
     }
 
     #[test]

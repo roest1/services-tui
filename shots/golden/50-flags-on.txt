@@ -1,7 +1,7 @@
 report.timer
    leave it as it is               │inactive (dead) for 24h
    start      --                   │
-   enable     --now --runtime      │Starts it at every boot, and starts it now.
+   enable     --now --runtime      │Enables it until the next reboot only, and starts it now.
    see its log                     │
                                    │Flags
                                    │  ✓ --now                 also starts it now

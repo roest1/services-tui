@@ -1,6 +1,8 @@
 sshd.service
  active (running) for 12d
 
+ You are here over ssh, and this can cut you off.
+
  Stops it and starts it again. What was connected to it is cut off.
 
  sudo may ask for your password.
@@ -9,8 +11,6 @@ sshd.service
  [ · --no-block          returns at once, not when it is done          ]
    · --show-transaction  lists every unit this starts or stops
    · --job-mode          if another start or stop is under way
-
- You are here over ssh, and this can cut you off.
 
 
 

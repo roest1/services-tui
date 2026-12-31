@@ -12,12 +12,12 @@ report.timer
                                   🮇   · fail                  fails if it would reverse a queued job   ▎
                                   🮇   · lenient               fails if a running unit conflicts        ▎
                                   🮇   · replace-irreversibly  nothing may replace it                   ▎
-                                  🮇   · isolate               stops every other unit                   ▎
                                   🮇   · ignore-dependencies   this unit only, at once                  ▎
                                   🮇   · ignore-requirements   this unit only, in turn                  ▎
                                   🮇   · flush                 cancels every queued job                 ▎
                                   🮇   · restart-dependencies  restarts what it needs                   ▎
                                   🮇▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▎
+                                   │
                                    │
                                    │
                                    │

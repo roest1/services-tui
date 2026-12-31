@@ -42,7 +42,7 @@ against it, for if one is to come out again:
 
 | Flag, and on what | Against offering it |
 | --- | --- |
-| `--runtime`, on `enable`, `disable` | Undone by the next reboot, so seldom what is meant |
+| `--runtime`, on `enable` | Undone by the next reboot, so seldom what is meant |
 | `--force`, on `enable` | Replaces a link that is there, which the screen does not show first |
 | `--no-reload`, on `enable`, `disable` | Leaves systemd behind its files, which `daemon-reload` then has to mend |
 | `--no-block`, on `start`, `stop`, `restart`, `reload` | The screen already runs them without waiting on them |
@@ -55,6 +55,8 @@ Not offered:
 | --- | --- | --- |
 | `--wait`, on `start`, `restart` | Holds the command until the service stops again, which for most is never | A way to leave a command running and come back to it |
 | `--global`, on `enable`, `disable` | Acts on every user of the machine, from a screen that shows yours | A screen that says whom it acts on |
+| `--runtime`, on `disable` | Not a choice: it takes the links out of `/run` and leaves those in `/etc`, and without it the other way round, with "done" said either way. So it is always there for a unit that was enabled with it, and never for another | Nothing |
+| `--job-mode=isolate`, on `start` | systemd refuses it for a unit without `AllowIsolate=yes`, which is for targets, and no list here has those | A list of targets |
 | `--verbose`, `--quiet`, `--no-warn` | Only change what is printed | Output that is missed |
 
 **Verbs.** Missing on a unit: `mask`, `unmask`, `kill` (with `--signal`, `--kill-whom`),

@@ -28,7 +28,7 @@ keys kljj<space>
 wait cancels every
 shot 52-job-mode
 keys jjjj<cr>
-shot 52-job-mode-isolate
+shot 52-job-mode-picked
 keys <cr>jk
 # On, and run.
 keys jl<space><cr>
