@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The containers of the person on the server shots/bin makes up. It answers what
-# src/ asks of podman, and says so if it is asked anything else. `stop` and
-# `start` change one file in HOME.
+# src/ asks of podman, and says so if it is asked anything else. `stop` leaves a
+# file in HOME.
 set -euo pipefail
 
 now=${SHOTS_NOW:?}
