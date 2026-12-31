@@ -1,0 +1,7 @@
+# Where sudo asks for a password: what S tried, and how to have sudo mode.
+size 100 30
+run env SUDO_ASKS=1 services-world
+wait ingest
+keys S
+wait sudo -v
+shot 60-sudo-asks

@@ -6,7 +6,7 @@ use tui_core::Screen;
 const HELP: &str = "\
 services          what is failing, what is yours, and what is running
 services UNIT     straight to one unit's log
-services --sudo   start in sudo mode, if sudo works without a password
+services --sudo   start in sudo mode, if sudo does not ask for a password
 
 The tabs are named for the commands they stand for: systemctl, journalctl,
 and podman where it is installed, for your own containers.
