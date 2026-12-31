@@ -23,9 +23,8 @@ What is wanted and not built, with why: `docs/ideas.md`.
   message.
 - `src/top.rs` — the tabs: `podman`'s only where it is installed.
 - `shots/bin` — a made-up server, as programs that stand in for `systemctl`, `journalctl`,
-  `podman` and `sudo`. A question to `systemctl` or `podman` that it has no answer for fails the
-  run, `systemctl --user` apart, which answers that there is no bus. `journalctl` ignores a flag it
-  does not know, so a golden proves what the corner says and not that the flag was sent.
+  `podman` and `sudo`. A question it has no answer for fails the run, `systemctl --user` apart,
+  which answers that there is no bus.
 - `deps.conf`, `app/deps.sh` — what makes this a dotfiles plugin. A merge to `main` reaches
   every machine that lists it at its next `make install`: this repo's CI is the only gate.
 

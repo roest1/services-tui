@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The log of the machine `systemctl` here makes up. Closed to a user who is not
-# root, as on a server.
+# root, as on a server. It knows the flags the scenes lead src/ to send, and
+# says so if it is given anything else. `--since` it takes and does not apply:
+# every line is there whatever the time.
 set -euo pipefail
 
 now=${SHOTS_NOW:?}
-[ -n "${AS_ROOT:-}" ] || { [[ $* == *-q* ]] || echo "No journal files were opened" >&2; exit 1; }
+asked=$*
 
 line() { # SECONDS_AGO PRIORITY IDENT UNIT MESSAGE
 	[[ -z $unit || $unit == "$4" ]] || return 0
@@ -13,16 +15,34 @@ line() { # SECONDS_AGO PRIORITY IDENT UNIT MESSAGE
 		$((now - $1)) "$1" "$2" "$2" "$3" "$4" $((4000 + $1 % 977)) "$5"
 }
 
-unit= least=7 follow= cursor=
+# Before the log is closed to anyone, so a wrong flag is found without root too.
+missed() {
+	echo "journalctl $asked: not made up" | tee -a "${GH_MISSED:-/dev/null}" >&2
+	exit 1
+}
+unit= least=7 follow= cursor= quiet=
 while [ $# -gt 0 ]; do
 	case $1 in
 	-u) unit=$2; shift ;;
-	-p) [ "$2" != err ] || least=3; [ "$2" != warning ] || least=4; shift ;;
+	-p)
+		case $2 in
+		err) least=3 ;;
+		warning) least=4 ;;
+		*) missed ;;
+		esac
+		shift ;;
+	--since) [ "$2" = "10 min ago" ] || missed; shift ;;
+	-n) shift ;;
+	-o) [ "$2" = json ] || missed; shift ;;
 	-f) follow=1 ;;
+	-q) quiet=1 ;;
+	-b | --all | --system | --output-fields=*) ;;
 	--cursor=*) cursor=${1#*=} ;;
+	*) missed ;;
 	esac
 	shift
 done
+[ -n "${AS_ROOT:-}" ] || { [ -n "$quiet" ] || echo "No journal files were opened" >&2; exit 1; }
 
 all() {
 	line 43201 6 systemd backup.service "Starting Nightly backup..."
