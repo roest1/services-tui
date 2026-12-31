@@ -2,9 +2,9 @@ ingest.service
    leave it as it is    │activating (auto-restart) for 4s
  [ stop ]               │
    restart              │Stops it now. If it is enabled, it starts again at the next boot.
-   disable              │
-   disable --now        │
+   disable     --now    │
    see its log          │
+                        │
                         │
                         │
                         │

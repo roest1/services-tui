@@ -87,6 +87,19 @@ pub fn container_verbs(c: &Container) -> Vec<Verb> {
     }
 }
 
+/// The verb with `--now`, where the flag would start or stop something: `None`
+/// where it would do what the verb alone does.
+///
+/// Not a row of its own: it is a flag on the row of its verb, which `l` turns
+/// on. As a second row it read as the same thing twice.
+fn with_now(verb: Verb, choices: &[Verb]) -> Option<Verb> {
+    match verb {
+        Verb::Enable if choices.contains(&Verb::Start) => Some(Verb::EnableNow),
+        Verb::Disable if choices.contains(&Verb::Stop) => Some(Verb::DisableNow),
+        _ => None,
+    }
+}
+
 /// What makes sense for a unit in this state, the likeliest first.
 pub fn verbs(p: &HashMap<String, String>) -> Vec<Verb> {
     let get = |k: &str| p.get(k).map_or("", String::as_str);
@@ -106,21 +119,9 @@ pub fn verbs(p: &HashMap<String, String>) -> Vec<Verb> {
         "failed" => out.extend([Verb::Start, Verb::ResetFailed]),
         _ => out.push(Verb::Start),
     }
-    // `--now` only where it has something to start or stop: anywhere else it
-    // would be a second row for what the row above it does.
     match get("UnitFileState") {
-        "enabled" | "enabled-runtime" => {
-            out.push(Verb::Disable);
-            if out.contains(&Verb::Stop) {
-                out.push(Verb::DisableNow);
-            }
-        }
-        "disabled" | "linked" => {
-            out.push(Verb::Enable);
-            if out.contains(&Verb::Start) {
-                out.push(Verb::EnableNow);
-            }
-        }
+        "enabled" | "enabled-runtime" => out.push(Verb::Disable),
+        "disabled" | "linked" => out.push(Verb::Enable),
         _ => {}
     }
     out
@@ -178,6 +179,9 @@ pub struct Act {
     running: Option<(Cmd, Job<Ran>)>,
     last: Option<(Cmd, Output)>,
     sel: usize,
+    /// Whether `--now` is on for the row under the cursor. Off again once the
+    /// cursor leaves it, so none runs that was turned on and forgotten.
+    now: bool,
 }
 
 impl Act {
@@ -207,6 +211,7 @@ impl Act {
             running: None,
             last: None,
             sel: 0,
+            now: false,
         }
     }
 
@@ -238,8 +243,19 @@ impl Act {
     }
 
     /// The verb of a row: the first leaves things alone, the last is the log.
+    /// With `--now` if that is on for it.
     fn verb(&self, sel: usize) -> Option<Verb> {
-        self.choices().get(sel.checked_sub(1)?).copied()
+        let choices = self.choices();
+        let verb = choices.get(sel.checked_sub(1)?).copied()?;
+        let flagged = with_now(verb, &choices).filter(|_| self.now && sel == self.sel);
+        Some(flagged.unwrap_or(verb))
+    }
+
+    /// Whether the row under the cursor has a `--now` to turn on or off.
+    fn takes_now(&self) -> bool {
+        let choices = self.choices();
+        let at = self.sel.checked_sub(1).and_then(|i| choices.get(i));
+        at.is_some_and(|v| with_now(*v, &choices).is_some())
     }
 
     fn does(&self, verb: Verb) -> &'static str {
@@ -298,6 +314,7 @@ impl Act {
 
     fn run(&mut self, verb: Verb) -> Flow {
         let cmd = self.cmd(verb);
+        self.now = false;
         self.wanted = None;
         self.last = None;
         // Out of sudo mode sudo may ask, and only the real terminal can answer.
@@ -352,7 +369,18 @@ impl Screen for Act {
             "leave it as it is"
         };
         let mut out = vec![Row::leaf(back)];
-        out.extend(self.choices().iter().map(|v| Row::leaf(v.word())));
+        let choices = self.choices();
+        out.extend(choices.iter().enumerate().map(|(i, v)| {
+            match with_now(*v, &choices) {
+                Some(on) if self.now && i + 1 == self.sel => Row::leaf(on.word()),
+                // Dim, after the verb: there to be turned on.
+                Some(_) => Row {
+                    detail: Some("--now".into()),
+                    ..Row::leaf(v.word())
+                },
+                None => Row::leaf(v.word()),
+            }
+        }));
         out.push(Row::leaf("see its log"));
         out
     }
@@ -365,10 +393,16 @@ impl Screen for Act {
     }
 
     fn footer(&self) -> String {
-        "enter does what the row says".into()
+        let flag = match (self.takes_now(), self.now) {
+            (false, _) => "",
+            (true, false) => "l adds --now \u{b7} ",
+            (true, true) => "h drops --now \u{b7} ",
+        };
+        format!("{flag}enter does what the row says")
     }
 
     fn focus(&mut self, sel: usize) {
+        self.now &= sel == self.sel;
         self.sel = sel;
     }
 
@@ -434,14 +468,22 @@ impl Screen for Act {
     }
 
     fn on_action(&mut self, action: Action, sel: usize) -> Flow {
-        if action != Action::Activate {
-            return Flow::Continue;
-        }
-        let choices = self.choices();
-        match sel {
-            0 => Flow::Pop,
-            n if n <= choices.len() => self.run(choices[n - 1]),
-            _ => Flow::Push(self.log()),
+        match action {
+            // A second `l` is not taken, and goes on into the pane.
+            Action::Open if !self.now && self.takes_now() => {
+                self.now = true;
+                Flow::Dirty
+            }
+            Action::Close if self.now => {
+                self.now = false;
+                Flow::Dirty
+            }
+            Action::Activate => match self.verb(sel) {
+                _ if sel == 0 => Flow::Pop,
+                Some(verb) => self.run(verb),
+                None => Flow::Push(self.log()),
+            },
+            _ => Flow::Continue,
         }
     }
 
@@ -473,10 +515,11 @@ impl Screen for Act {
                         self.state = new;
                         // With other rows, the one under the cursor is not the
                         // one that was chosen.
-                        return match self.choices() == before {
-                            true => Tick::Changed,
-                            false => Tick::Retarget,
-                        };
+                        if self.choices() == before {
+                            return Tick::Changed;
+                        }
+                        self.now = false;
+                        return Tick::Retarget;
                     }
                 }
             }
@@ -507,7 +550,7 @@ mod tests {
     fn only_what_fits_the_state_is_offered() {
         use Verb::*;
         let p = [("ActiveState", "active"), ("UnitFileState", "enabled")];
-        assert_eq!(verbs(&of(&p)), [Restart, Stop, Disable, DisableNow]);
+        assert_eq!(verbs(&of(&p)), [Restart, Stop, Disable]);
         let p = [
             ("ActiveState", "failed"),
             ("UnitFileState", "static"),
@@ -521,19 +564,21 @@ mod tests {
     #[test]
     fn now_is_offered_where_it_would_start_or_stop_something() {
         use Verb::*;
+        let flags = |active, file| {
+            let v = verbs(&of(&[("ActiveState", active), ("UnitFileState", file)]));
+            v.iter()
+                .filter_map(|x| with_now(*x, &v))
+                .collect::<Vec<_>>()
+        };
         // A timer that was only enabled runs nothing until the next boot.
-        let p = [("ActiveState", "inactive"), ("UnitFileState", "disabled")];
-        assert_eq!(verbs(&of(&p)), [Start, Enable, EnableNow]);
-        let p = [("ActiveState", "failed"), ("UnitFileState", "disabled")];
-        assert_eq!(verbs(&of(&p)), [Start, ResetFailed, Enable, EnableNow]);
+        assert_eq!(flags("inactive", "disabled"), [EnableNow]);
+        assert_eq!(flags("failed", "disabled"), [EnableNow]);
         // Running already, so there is nothing for `--now` to start.
-        let p = [("ActiveState", "active"), ("UnitFileState", "disabled")];
-        assert_eq!(verbs(&of(&p)), [Restart, Stop, Enable]);
+        assert_eq!(flags("active", "disabled"), []);
         // Stopped already, so there is nothing for `--now` to stop.
-        let p = [("ActiveState", "inactive"), ("UnitFileState", "enabled")];
-        assert_eq!(verbs(&of(&p)), [Start, Disable]);
-        let p = [("ActiveState", "activating"), ("UnitFileState", "enabled")];
-        assert_eq!(verbs(&of(&p)), [Stop, Restart, Disable, DisableNow]);
+        assert_eq!(flags("inactive", "enabled"), []);
+        assert_eq!(flags("active", "enabled"), [DisableNow]);
+        assert_eq!(flags("activating", "enabled"), [DisableNow]);
     }
 
     #[test]

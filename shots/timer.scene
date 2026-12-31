@@ -7,8 +7,17 @@ wait dnf-makecache
 keys /report<cr>
 keys a
 wait leave it
-keys jjj
+keys jj
+shot 50-enable
+keys l
 shot 50-enable-now
+# Off again once the cursor leaves the row.
+keys jk
+shot 50-enable-left
+# And `h` drops it.
+keys lh
+shot 50-enable-h
+keys l
 keys <cr>
 wait Done
 shot 51-enabled

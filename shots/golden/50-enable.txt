@@ -1,0 +1,32 @@
+report.timer
+   leave it as it is    │inactive (dead) for 24h
+   start                │
+ [ enable ]   --now     │Starts it at every boot. It is not started now.
+   see its log          │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ l adds --now · enter does what the row says · / filter         │  $ sudo systemctl enable report.timer
+ y copy · < collapse · - back · ctrl-c quit                     │
