@@ -1,24 +1,24 @@
 sudo mode is off
- [ sudo would have to ask for a password, which this screen cannot answer. ]
-   What was tried, and what sudo said:
+ [ sudo would ask for a password, which this screen cannot answer. ]
+   Tried:  sudo -n true  ->  sudo: a password is required
 
-     $ sudo -n true
-     sudo: a password is required
+   To have sudo mode, quit (ctrl-c), then in this same terminal:
 
-   To have sudo mode anyway, let sudo remember your password before
-   services starts, in this same terminal:
-
+     # starts in sudo mode
      $ sudo -v
      $ services --sudo
 
-   sudo remembers by terminal, and forgets a few minutes after the last
-   command that used it.
+     # the same, one more step: press S once it starts
+     $ sudo -v
+     $ services
 
-   What works without sudo mode:
+   sudo remembers by terminal, and only for a few minutes.
 
-     Start, stop, restart and the rest. sudo asks in the terminal, each time.
-     Reading every log, for a member of the systemd-journal group:
-       sudo usermod -aG systemd-journal "$USER"     then log in again
+   Without sudo mode, start, stop and the rest still work: sudo asks each time.
+   To read every log, run this and log in again:
+
+     $ sudo usermod -aG systemd-journal "$USER"
+
 
 
 

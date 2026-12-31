@@ -24,7 +24,20 @@
 
 It needs sudo not to ask for a password, because nothing inside the screen can answer one. Where sudo asks:
 
-- Let it remember your password before `services` starts: `sudo -v`, then `services --sudo`, in the same terminal. sudo remembers by terminal, and forgets a few minutes after the last command that used it, unless the machine is [set otherwise](https://www.sudo.ws/docs/man/sudoers.man/#timestamp_type).
+To have sudo mode anyway, quit `services`, then in the same terminal:
+
+```bash
+# starts in sudo mode
+$ sudo -v
+$ services --sudo
+
+# the same, one more step: press S once it starts
+$ sudo -v
+$ services
+```
+
+sudo remembers by terminal, and forgets a few minutes after the last command that used it, unless the machine is [set otherwise](https://www.sudo.ws/docs/man/sudoers.man/#timestamp_type).
+
 - Without sudo mode, starting and stopping still works: sudo asks in the terminal, each time.
 - For logs, join the group that may read them: `sudo usermod -aG systemd-journal "$USER"`, then log in again.
 

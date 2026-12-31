@@ -72,26 +72,25 @@ impl Sudo {
 /// <https://www.sudo.ws/docs/man/sudoers.man/#timestamp_type>.
 fn refused(said: &str) -> Vec<String> {
     let lines = [
-        "sudo would have to ask for a password, which this screen cannot answer.",
-        "What was tried, and what sudo said:",
+        "sudo would ask for a password, which this screen cannot answer.",
+        &format!("Tried:  sudo -n true  ->  {said}"),
         "",
-        "  $ sudo -n true",
-        &format!("  {said}"),
+        "To have sudo mode, quit (ctrl-c), then in this same terminal:",
         "",
-        "To have sudo mode anyway, let sudo remember your password before",
-        "services starts, in this same terminal:",
-        "",
+        "  # starts in sudo mode",
         "  $ sudo -v",
         "  $ services --sudo",
         "",
-        "sudo remembers by terminal, and forgets a few minutes after the last",
-        "command that used it.",
+        "  # the same, one more step: press S once it starts",
+        "  $ sudo -v",
+        "  $ services",
         "",
-        "What works without sudo mode:",
+        "sudo remembers by terminal, and only for a few minutes.",
         "",
-        "  Start, stop, restart and the rest. sudo asks in the terminal, each time.",
-        "  Reading every log, for a member of the systemd-journal group:",
-        "    sudo usermod -aG systemd-journal \"$USER\"     then log in again",
+        "Without sudo mode, start, stop and the rest still work: sudo asks each time.",
+        "To read every log, run this and log in again:",
+        "",
+        "  $ sudo usermod -aG systemd-journal \"$USER\"",
     ];
     lines.iter().map(|l| l.to_string()).collect()
 }
@@ -118,10 +117,10 @@ mod tests {
     fn a_refusal_says_what_to_run_and_what_was_only_tried() {
         let said = refused("sudo: a password is required");
         let at = |want: &str| said.iter().position(|l| l.contains(want));
-        // What sudo said comes under the command it answered.
-        let tried = at("$ sudo -n true").expect("what was tried");
-        assert_eq!(said[tried + 1], "  sudo: a password is required");
-        assert!(at("What was tried").expect("named as tried") < tried);
+        // What sudo said is on the line of the command it answered.
+        let tried = at("sudo -n true").expect("what was tried");
+        assert!(said[tried].starts_with("Tried:"), "named as tried");
+        assert!(said[tried].ends_with("sudo: a password is required"));
         // The way in, in the order it is typed.
         let remember = at("$ sudo -v").expect("how to turn it on");
         assert_eq!(said[remember + 1], "  $ services --sudo");
