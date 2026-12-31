@@ -25,6 +25,37 @@ goes in this repo.
    first group with no `systemctl` command behind it, and the box in the corner has to show
    the file that would be written instead.
 
+## A full remote for systemd
+
+The aim is that anything `systemctl` can do to a unit can be done here. So a verb or a flag
+that is missing is missing work, unless an argument against it was accepted. The arguments
+made so far are below. None is decided: each says what would reverse it, so that it is
+argued once.
+
+The words are those of `systemctl --help` (systemd 262, 2026-12-30), and not all are in
+older releases, such as RHEL 9's 252.
+
+**Flags.** `--now` is offered. The rest are not yet.
+
+| Flag, and on what | Against offering it | Reverses it |
+| --- | --- | --- |
+| `--runtime`, on `enable`, `disable`, `mask` | Undone by the next reboot, so seldom what is meant | Trying a change that a reboot should undo |
+| `--force`, on `enable`, `link` | Replaces a link that is there, which the screen cannot show first | A screen that names the link it replaces |
+| `--no-reload`, on `enable`, `disable` | Leaves systemd behind its files, which `daemon-reload` then has to mend | Changing many units before one reload |
+| `--no-block`, on `start`, `stop`, `restart` | The screen already runs them without waiting on them | A unit whose job holds the row for minutes |
+| `--job-mode`, on the same | For scripts and for debugging a queue of jobs | A job that will not start because another is queued |
+| `--show-transaction`, on the same | Debugging what else a job pulls in | Wanting to see that before running it |
+
+**Verbs.** Missing on a unit: `mask`, `unmask`, `kill` (with `--signal`, `--kill-whom`),
+`freeze`, `thaw`, `clean`, `reenable`, `preset`, `revert`, `edit`, `set-property`,
+`isolate`, `try-restart`, `reload-or-restart`, `add-wants`, `add-requires`. No argument has
+been made against any. `isolate` and `mask` can cut a machine off, so they need the warning
+`stop` has.
+
+**Flags combine** (`enable --runtime --now`), and the row shows one choice at a time, so
+each useful combination is a step of its own. Past about four steps, the row needs flags
+that are turned on one by one instead.
+
 ## `enter`, `a` and the log
 
 `enter` opens a unit's log, `a` its actions, `r` the actions with restart chosen, and `c` its
