@@ -11,5 +11,10 @@ wait sshd
 keys /sshd<cr>
 keys r
 wait leave it
+# `l` goes to the flags: all there is of the pane, with the ssh warning.
 keys l
+wait to the list
 shot 22-ssh
+keys <space><cr>
+wait leave it
+shot 23-narrow-flags

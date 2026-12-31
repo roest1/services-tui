@@ -1,32 +1,32 @@
 ingest.service
- [ leave it as it is ]  │activating (auto-restart) for 4s
-   stop                 │
-   restart              │
-   disable              │
-   see its log          │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
+[  leave it as it is              ]│activating (auto-restart) for 4s
+   stop        --                  │
+   restart     --                  │
+   disable     --                  │
+   see its log                     │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
  enter does what the row says · / filter · y copy · < collapse  │  $ systemctl status ingest.service
  - back · ctrl-c quit                                           │

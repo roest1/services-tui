@@ -1,0 +1,32 @@
+report.timer
+[  back                           ]│active (waiting) for 1s
+   restart     --                  │
+   stop        --                  │$ sudo systemctl restart --show-transaction report.timer
+   disable     --                  │Done.
+   see its log                     │Enqueued anchor job 4711 report.timer/restart.
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+ enter does what the row says · / filter · y copy · < collapse  │  $ systemctl status report.timer
+ - back · ctrl-c quit                                           │

@@ -13,6 +13,12 @@ pub const GRN: u8 = 150;
 pub const BLU: u8 = 110;
 pub const GRY: u8 = 245;
 pub const FAINT: u8 = 240;
+/// `DIM` for a row of a list. tui-core brightens the greys of the row under the
+/// cursor, `DIM` among them, to the color of plain text. This one is not in the
+/// range it does that to, and is as grey.
+pub const QUIET: u8 = 102;
+/// tui-core's cursor color.
+pub const PINK: u8 = 211;
 
 pub fn colour(index: u8, text: &str) -> String {
     format!("\x1b[38;5;{index}m{text}{OFF}")

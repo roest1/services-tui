@@ -3,7 +3,7 @@
 # container Quadlet makes db.service of.
 set -euo pipefail
 mkdir -p "$HOME/units"
-touch "$HOME"/units/{backup.service,backup.timer,chart.service,ingest.service}
+touch "$HOME"/units/{backup.service,backup.timer,chart.service,ingest.service,report.timer}
 mkdir -p "$HOME/.config/containers/systemd"
 cat >"$HOME/.config/containers/systemd/db.container" <<'END'
 [Unit]

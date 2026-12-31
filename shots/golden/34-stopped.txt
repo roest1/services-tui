@@ -1,5 +1,5 @@
 cache
- [ back ]               │Exited (0) 1 second ago
+[  back                ]│Exited (0) 1 second ago
    start                │
    see its log          │$ podman stop cache
                         │Done.

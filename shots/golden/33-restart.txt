@@ -1,6 +1,6 @@
 cache
    leave it as it is    │Up 2 hours (healthy)
- [ restart ]            │
+[  restart             ]│
    stop                 │Stops it and starts it again, as it was made.
    see its log          │
                         │
