@@ -1,8 +1,14 @@
-//! Running `systemctl` and `journalctl`, and saying what was run.
+//! Running `systemctl`, `journalctl` and `podman`, and saying what was run.
 //!
-//! Everything this program knows comes through here, from the same two commands
-//! a person would type. So the screen can always name the command behind it, and
-//! a test replaces the machine by putting other programs first on PATH.
+//! Nearly everything this program knows comes through here, from the commands a
+//! person would type. So the screen can name the command behind it, and a test
+//! replaces the machine by putting other programs first on PATH.
+//!
+//! Read with no command: the folders systemd says your unit files are in
+//! (`units::in_dirs`), the file a generator made a unit of (`Text::unit_file`),
+//! whether `podman` is installed (`podman::installed`), the machine's name
+//! (`Top::new`), whether you are here over ssh (`Act`'s pane) and whether you
+//! are root.
 
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};

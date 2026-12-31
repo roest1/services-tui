@@ -23,7 +23,8 @@ What is wanted and not built, with why: `docs/ideas.md`.
   message.
 - `src/top.rs` — the tabs: `podman`'s only where it is installed.
 - `shots/bin` — a made-up server, as programs that stand in for `systemctl`, `journalctl`,
-  `podman` and `sudo`. A question it has no answer for fails the run.
+  `podman` and `sudo`. A question it has no answer for fails the run, `systemctl --user` apart,
+  which answers that there is no bus.
 - `deps.conf`, `app/deps.sh` — what makes this a dotfiles plugin. A merge to `main` reaches
   every machine that lists it at its next `make install`: this repo's CI is the only gate.
 
@@ -41,7 +42,9 @@ What is wanted and not built, with why: `docs/ideas.md`.
   for keys it never gets. Without sudo mode a command goes to the real terminal (`Flow::Detach`).
 - **sudo is tried when `S` is pressed and not at the start:** a refusal is written to the
   machine's security log.
-- **Nothing on a timer runs sudo.** A server's security log gets a line for each.
+- **Nothing on a timer runs sudo.** A server's security log gets a line for each. The log of the
+  unit under the cursor is read once more when its state changes. A crash loop is one change, not
+  one for each restart: its log is kept until the loop is over (`ReadIn::keeps_log`).
 - **A log's process is ended with TERM, not KILL.** Under sudo it is sudo that is signalled, and
   it can only pass on the first.
 - **A loop is told by its restart count rising, or by `auto-restart`,** because it is up for a
@@ -50,8 +53,8 @@ What is wanted and not built, with why: `docs/ideas.md`.
   into `/usr/lib` is how a package's unit is enabled, and does not make it yours.
 - **A status asked for before an action ended is thrown away** (`Act::tick`). It answered last,
   and showed a stopped service as running.
-- **`--all` on every `journalctl` read.** Without it a long message, such as a crash report,
-  comes back empty.
+- **`--all` on every `journalctl` read whose message is shown.** Without it a long message,
+  such as a crash report, comes back empty.
 - **A screen says `Tick::Changed` only now and then** (`EACH`): tui-core reads no key while it
   is said every time. And it wakes seldom when nothing is under way, or `shots/` never settles.
 - **The action screen opens on the row that does nothing.**
@@ -72,5 +75,5 @@ What is wanted and not built, with why: `docs/ideas.md`.
 ## Measured
 
 Fedora 45 laptop, 2026-12-17, 234 services: about 1% of a CPU with the list or a live log open, 5
-to 13 MB. Reading 50,000 log lines took 1.1 s. `systemctl show` for all 230 services took 0.8 s,
+to 13 MB. Reading 50,000 log lines took 1.1 s. `systemctl show` for all of them took 0.8 s,
 so it is asked only for the units whose row needs it.

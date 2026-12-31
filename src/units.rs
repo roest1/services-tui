@@ -308,8 +308,8 @@ pub fn with_timers(units: &mut [Unit], json: &str) {
 }
 
 /// How long and how often, for the units whose row says so, and those in
-/// `looping`. Not for all of them: a machine's 230 services took systemd most
-/// of a second.
+/// `looping`. Not for all of them: that takes systemd most of a second
+/// (`AGENTS.md`, "Measured").
 fn with_history(units: &mut [Unit], manager: Manager, looping: &HashSet<Key>) {
     let names: Vec<String> = units
         .iter()

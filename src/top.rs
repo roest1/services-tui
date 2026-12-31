@@ -34,8 +34,10 @@ impl Top {
     }
 }
 
-/// `Host` with a label that changes. Everything else is passed on, the methods
-/// with a default too: see the note on `Screen`.
+/// `Host` with a label that changes. What the tabs here use is passed on, the
+/// methods with a default too: see the note on `Screen`. `title_end`, `folds`,
+/// `searched`, `narrowed` and `on_pane` are not: a tab that starts to use one
+/// gets the default, and nothing says so, until it is passed on here as well.
 impl Screen for Top {
     fn tabs(&self) -> Option<Tabs> {
         let mut tabs = self.host.tabs()?;

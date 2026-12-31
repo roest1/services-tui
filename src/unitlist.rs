@@ -40,6 +40,26 @@ struct Detail {
     log: Vec<Entry>,
 }
 
+/// What a unit's detail was read in. Another state is another answer.
+#[derive(Clone, PartialEq)]
+struct ReadIn {
+    active: String,
+    sub: String,
+    sudo: bool,
+    looping: bool,
+}
+
+impl ReadIn {
+    /// Whether a log read in `before` still serves. Through sudo each reading
+    /// is a line in the machine's security log, and a loop changes state with
+    /// every restart: its log is read once when the loop is first seen, and
+    /// once when it is over.
+    fn keeps_log(&self, before: &Self, manager: Manager) -> bool {
+        let loops = |r: &Self| r.sudo && r.looping;
+        manager == Manager::System && loops(self) && loops(before)
+    }
+}
+
 pub struct UnitList {
     sudo: Sudo,
     kind: Kind,
@@ -57,9 +77,9 @@ pub struct UnitList {
     /// The group whose name the cursor is on, so a refresh leaves it there.
     head: Option<Group>,
     sel: usize,
-    /// The state it was read in goes with it: another one is another answer.
-    detail: Option<(Key, String, Detail, Instant)>,
-    reading: Option<(Key, String, Job<Detail>)>,
+    /// The state is `None` once something was done to the unit: read it again.
+    detail: Option<(Key, Option<ReadIn>, Detail, Instant)>,
+    reading: Option<(Key, ReadIn, Job<Detail>)>,
     restarts: HashMap<Key, (u64, Option<Instant>)>,
     watch: Watch<Key>,
 }
@@ -189,7 +209,7 @@ impl UnitList {
         if let Some((key, state, job)) = &self.reading {
             if let Some(d) = job.take() {
                 let d = d.unwrap_or_default();
-                self.detail = Some((key.clone(), state.clone(), d, Instant::now()));
+                self.detail = Some((key.clone(), Some(state.clone()), d, Instant::now()));
                 self.reading = None;
                 return true;
             }
@@ -201,15 +221,26 @@ impl UnitList {
         let Some(u) = self.units.iter().find(|u| u.key() == key) else {
             return false;
         };
-        let state = format!("{} {} {}", u.active, u.sub, self.sudo.on());
+        let state = ReadIn {
+            active: u.active.clone(),
+            sub: u.sub.clone(),
+            sudo: self.sudo.on(),
+            looping: u.looping,
+        };
         let fresh = self.detail.as_ref().is_some_and(|(k, s, _, at)| {
             // Not by the clock in sudo mode: every reading would be a line in
             // the machine's security log.
-            *k == key && *s == state && (self.sudo.on() || at.elapsed() < DETAIL_EACH)
+            *k == key
+                && s.as_ref() == Some(&state)
+                && (self.sudo.on() || at.elapsed() < DETAIL_EACH)
         });
         if !fresh && since.elapsed() >= REST {
+            let log = self.detail.as_ref().and_then(|(k, s, d, _)| {
+                let keeps = *k == key && state.keeps_log(s.as_ref()?, key.0);
+                keeps.then(|| d.log.clone())
+            });
             let (k, sudo) = (key.clone(), self.sudo.on());
-            let job = Job::new(move || detail(&k, sudo));
+            let job = Job::new(move || detail(&k, sudo, log));
             self.reading = Some((key, state, job));
         }
         false
@@ -245,7 +276,8 @@ fn loops(u: &Unit, seen: &mut (u64, Option<Instant>)) -> bool {
 /// How many lines of the log are read for the pane.
 const TAIL: usize = 60;
 
-fn detail((manager, name): &Key, sudo: bool) -> Detail {
+/// `log` is the one to keep, where there is no need to read it again.
+fn detail((manager, name): &Key, sudo: bool, log: Option<Vec<Entry>>) -> Detail {
     let props = "Description,LoadState,LoadError,ActiveState,SubState,Result,ExecMainStatus,\
                  MainPID,MemoryCurrent,TasksCurrent,NRestarts,StateChangeTimestamp,FragmentPath,\
                  SourcePath,DropInPaths,UnitFileState,NeedDaemonReload,ConditionResult,\
@@ -255,6 +287,10 @@ fn detail((manager, name): &Key, sudo: bool) -> Detail {
         *manager,
         ["show", "--timestamp=unix", "-p", &props, "--", name],
     );
+    let props = props_of(&shown.run().stdout);
+    if let Some(log) = log {
+        return Detail { props, log };
+    }
     let flag = if *manager == Manager::User {
         "--user-unit"
     } else {
@@ -276,7 +312,7 @@ fn detail((manager, name): &Key, sudo: bool) -> Detail {
     ])
     .sudo(sudo);
     Detail {
-        props: props_of(&shown.run().stdout),
+        props,
         log: log.run().stdout.lines().filter_map(entry).collect(),
     }
 }
@@ -592,7 +628,7 @@ impl Screen for UnitList {
             // What is done there changes what it says, also where its state
             // does not, as `enable` or `daemon-reload`. Shown until read again.
             if let Some(d) = self.detail.as_mut().filter(|d| d.0 == (m, name.clone())) {
-                d.1.clear();
+                d.1 = None;
             }
             // One on its way was asked before, and would be taken as the answer.
             self.reading = None;
@@ -699,6 +735,30 @@ mod tests {
         };
         assert!(loops(&waiting, &mut seen));
         assert!(loops(&at("active", 0), &mut seen));
+    }
+
+    #[test]
+    fn a_loop_seen_through_sudo_keeps_its_log() {
+        let at = |active: &str, sudo, looping| ReadIn {
+            active: active.into(),
+            sub: String::new(),
+            sudo,
+            looping,
+        };
+        let system = Manager::System;
+        let (up, down) = (at("active", true, true), at("activating", true, true));
+        assert!(up.keeps_log(&down, system) && down.keeps_log(&up, system));
+        // The log from before it looped does not say why it does, and the one
+        // from the loop does not say how it ended.
+        let well = at("active", true, false);
+        assert!(!down.keeps_log(&well, system));
+        assert!(!well.keeps_log(&down, system));
+        // One that changes state and is not looping is read each time.
+        assert!(!at("failed", true, false).keeps_log(&well, system));
+        // Without sudo a reading costs nothing: neither does your own unit's.
+        let asked = at("active", false, true);
+        assert!(!asked.keeps_log(&asked, system));
+        assert!(!up.keeps_log(&down, Manager::User));
     }
 
     #[test]

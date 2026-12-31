@@ -41,7 +41,7 @@ sudo remembers by terminal, and forgets a few minutes after the last command tha
 - Without sudo mode, starting and stopping still works: sudo asks in the terminal, each time.
 - For logs, join the group that may read them: `sudo usermod -aG systemd-journal "$USER"`, then log in again.
 
-The list of units is never read with sudo, and a log is one `sudo` call for as long as it is open. Resting the cursor on a unit in sudo mode is one more.
+The list of units is never read with sudo. In sudo mode a log is one `sudo` call for as long as it is open, and one more when you change a filter or open a whole line. Resting the cursor on a system unit is one, and one more each time its state changes. A crash loop counts as one change, however often the unit restarts.
 
 ## Keys
 
