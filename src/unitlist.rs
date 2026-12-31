@@ -302,6 +302,18 @@ pub fn why(p: &HashMap<String, String>) -> Option<String> {
              why it failed. After fixing that, start it."
                 .into()
         }
+        // The result is of any command in its file, the status of the main
+        // program alone: nothing for a mount or a socket, which have none. 0 does
+        // not clear the program: with `Type=forking`, ExecStart= itself is not the
+        // main one.
+        "exit-code" | "signal" | "core-dump" if status == "0" => {
+            "One of the commands in its file failed. It may not be the program itself but \
+             ExecStartPre=, ExecStop= or another like them. Its log says more."
+                .into()
+        }
+        "exit-code" | "signal" | "core-dump" if status.is_empty() => {
+            "A command it runs failed. Its log says more.".into()
+        }
         "exit-code" => match status {
             "203" => "Its program could not be run: not there, or not executable.".into(),
             "200" => "The folder it should start in is not there.".into(),
@@ -754,6 +766,25 @@ mod tests {
         assert_eq!((web(&list), list.initial_sel()), (Some(4), 4));
         // Nothing moved: the list is only drawn again.
         assert!(matches!(arrive(&mut list, units("failed")), Tick::Changed));
+    }
+
+    #[test]
+    fn a_status_of_0_is_not_given_as_the_error() {
+        // `ExecStartPre=` failed, so the main program has not run. Or ExecStart=
+        // did, with `Type=forking`: the two cannot be told apart by these.
+        for result in ["exit-code", "signal", "core-dump"] {
+            let w = why(&of(&[("Result", result), ("ExecMainStatus", "0")])).unwrap();
+            assert!(
+                w.contains("ExecStartPre=") && !w.contains("status 0"),
+                "{w}"
+            );
+            assert!(!w.contains("signal 0"), "{w}");
+        }
+        // A mount or a socket has no main program at all.
+        let w = why(&of(&[("Result", "exit-code")])).unwrap();
+        assert_eq!(w, "A command it runs failed. Its log says more.");
+        let w = why(&of(&[("Result", "signal"), ("ExecMainStatus", "9")])).unwrap();
+        assert!(w.contains("signal 9"), "{w}");
     }
 
     #[test]
