@@ -54,8 +54,8 @@ What is wanted and not built, with why: `docs/ideas.md`.
   into `/usr/lib` is how a package's unit is enabled, and does not make it yours.
 - **A status asked for before an action ended is thrown away** (`Act::tick`). It answered last,
   and showed a stopped service as running.
-- **`--all` on every `journalctl` read.** Without it a long message, such as a crash report,
-  comes back empty.
+- **`--all` on every `journalctl` read whose message is shown.** Without it a long message,
+  such as a crash report, comes back empty.
 - **A screen says `Tick::Changed` only now and then** (`EACH`): tui-core reads no key while it
   is said every time. And it wakes seldom when nothing is under way, or `shots/` never settles.
 - **The action screen opens on the row that does nothing.**
@@ -76,5 +76,5 @@ What is wanted and not built, with why: `docs/ideas.md`.
 ## Measured
 
 Fedora 45 laptop, 2026-12-17, 234 services: about 1% of a CPU with the list or a live log open, 5
-to 13 MB. Reading 50,000 log lines took 1.1 s. `systemctl show` for all 230 services took 0.8 s,
+to 13 MB. Reading 50,000 log lines took 1.1 s. `systemctl show` for all of them took 0.8 s,
 so it is asked only for the units whose row needs it.
