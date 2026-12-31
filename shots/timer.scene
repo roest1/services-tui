@@ -11,14 +11,14 @@ keys jj
 shot 50-enable
 # `l` goes to the flags of the row, under what it does. All off.
 keys l
-wait enter goes back
+wait to the list
 shot 50-flags
 keys <space>
 keys j<space>
 shot 50-flags-on
 # `enter` there goes back to the row, which says them. It runs nothing.
 keys <cr>
-wait l to set flags
+wait l sets its flags
 shot 50-flags-back
 # Off again once the cursor leaves the row, in the row and the command.
 keys jk

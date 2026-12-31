@@ -1,12 +1,12 @@
 ingest.service
    leave it as it is               │activating (auto-restart) for 4s
-[  stop     --                    ]│
+[  stop        --                 ]│
    restart     --                  │Stops it now. If it is enabled, it starts again at the next boot.
    disable     --                  │
-   see its log                     │l to set flags
-                                   │  · --no-block          does not wait for it
-                                   │  · --show-transaction  lists its jobs
-                                   │  · --job-mode          jobs already queued
+   see its log                     │Flags
+                                   │  · --no-block            returns at once, not when it is done
+                                   │  · --show-transaction    lists every unit this starts or stops
+                                   │  · --job-mode            if another start or stop is under way
                                    │
                                    │
                                    │
@@ -28,5 +28,5 @@ ingest.service
                                    │
                                    │
                                    │
- enter does what the row says · / filter · y copy · < collapse  │  $ sudo systemctl stop ingest.service
- - back · ctrl-c quit                                           │
+ enter runs it · l sets its flags · / filter · y copy           │  $ sudo systemctl stop ingest.service
+ < collapse · - back · ctrl-c quit                              │

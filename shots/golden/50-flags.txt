@@ -1,13 +1,13 @@
 report.timer
    leave it as it is               │inactive (dead) for 24h
-   start     --                    │
+   start      --                   │
    enable     --                   │Starts it at every boot. It is not started now.
    see its log                     │
-                                   │space sets a flag, enter goes back
-                                   │[ · --now        starts it now as well ]
-                                   │  · --runtime    until the next reboot
-                                   │  · --force      replaces an existing link
-                                   │  · --no-reload  systemd rereads nothing
+                                   │Flags
+                                   │[ · --now                 also starts it now                            ]
+                                   │  · --runtime             only until the next reboot
+                                   │  · --force               overwrites links that are in its way
+                                   │  · --no-reload           skips the daemon-reload that follows
                                    │
                                    │
                                    │
@@ -28,5 +28,5 @@ report.timer
                                    │
                                    │
                                    │
- j/k move · enter picks · h back to the list · / filter         │  $ sudo systemctl enable report.timer
+ j/k move · space on/off · enter/h to the list · / filter       │  $ sudo systemctl enable report.timer
  y copy · - back · ctrl-c quit                                  │

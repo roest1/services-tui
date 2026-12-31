@@ -6,7 +6,7 @@
 //! `podman`, systemd would only start it again.
 
 use crate::cmd::{Cmd, Job, Manager, Output};
-use crate::draw::{colour, now, span, wrapped, BOLD, DIM, FAINT, GRN, OFF, PINK, RED, YEL};
+use crate::draw::{colour, now, span, wrapped, BOLD, DIM, FAINT, GRN, OFF, PINK, QUIET, RED, YEL};
 use crate::journal::Filter;
 use crate::log::Log;
 use crate::podman::{self, Container};
@@ -15,7 +15,8 @@ use crate::text::Text;
 use crate::units::{props_of, unix};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tui_core::{Action, Column, CommandLine, Flow, Pane, Row, Screen, Tick};
+use tui_core::width::truncate;
+use tui_core::{Action, Column, CommandLine, Flow, FooterItem, Pane, Row, Screen, Tick};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -97,6 +98,23 @@ pub fn container_verbs(c: &Container) -> Vec<Verb> {
 /// are shown in, 36 wide, beside the brackets and the space between.
 const ROOM: usize = 25;
 
+/// The cells of the names in the pane, the same for every verb so that what is
+/// beside them stays where it is from one row to the next: the longest flag,
+/// `--show-transaction`. With room it is `VALUE`, and what a flag does is then in
+/// line with what each value does in the menu over it.
+const NAME: usize = 18;
+/// The longest value, `replace-irreversibly`.
+const VALUE: usize = 20;
+/// The longest a line says beside a name, which is where the closing bracket
+/// goes: round each text it moved sideways on every `j` and `k`.
+const TEXT: usize = 45;
+/// The cells of a name with nothing beside it: with the brackets, the 42 of the
+/// narrowest pane there is next to a list. What is on the line under it ends there
+/// too.
+const NAME_ALONE: usize = 36;
+/// The brackets, the mark, and the spaces round them and before the text.
+const AROUND: usize = 8;
+
 /// A flag `systemctl` takes after a verb, set on the lines under what the verb
 /// does.
 ///
@@ -106,12 +124,13 @@ pub struct Flag {
     /// What `--name=` can be, picked from a menu. Empty for a flag that is only
     /// on or off.
     values: &'static [Value],
-    /// Short: the pane it is in has 42 cells in the narrowest window with two
-    /// columns.
+    /// What it changes, for someone who has not read the manual. `TEXT` cells
+    /// at most.
     does: &'static str,
 }
 
-/// A value of a flag, and what it does.
+/// A value of a flag, and what it does: together `TEXT` cells at most, with the
+/// `=` before the value and the two spaces after it.
 type Value = (&'static str, &'static str);
 
 const fn flag(name: &'static str, does: &'static str) -> Flag {
@@ -122,31 +141,34 @@ const fn flag(name: &'static str, does: &'static str) -> Flag {
     }
 }
 
-const NOW_STARTS: Flag = flag("--now", "starts it now as well");
-const NOW_STOPS: Flag = flag("--now", "stops it now as well");
-const RUNTIME: Flag = flag("--runtime", "until the next reboot");
-const FORCE: Flag = flag("--force", "replaces an existing link");
-const NO_RELOAD: Flag = flag("--no-reload", "systemd rereads nothing");
-const NO_BLOCK: Flag = flag("--no-block", "does not wait for it");
-const TRANSACTION: Flag = flag("--show-transaction", "lists its jobs");
+const NOW_STARTS: Flag = flag("--now", "also starts it now");
+const NOW_STOPS: Flag = flag("--now", "also stops it now");
+const RUNTIME: Flag = flag("--runtime", "only until the next reboot");
+const FORCE: Flag = flag("--force", "overwrites links that are in its way");
+const NO_RELOAD: Flag = flag("--no-reload", "skips the daemon-reload that follows");
+const NO_BLOCK: Flag = flag("--no-block", "returns at once, not when it is done");
+const TRANSACTION: Flag = flag(
+    "--show-transaction",
+    "lists every unit this starts or stops",
+);
 
 const fn job_mode(values: &'static [Value]) -> Flag {
     Flag {
         name: "--job-mode",
         values,
-        does: "jobs already queued",
+        does: "if another start or stop is under way",
     }
 }
 
 const FAIL: Value = ("fail", "fails if it would reverse a queued job");
-const LENIENT: Value = ("lenient", "fails if it would disturb a busy unit");
-const IRREVERSIBLY: Value = ("replace-irreversibly", "nothing may replace the job after");
+const LENIENT: Value = ("lenient", "fails if a running unit conflicts");
+const IRREVERSIBLY: Value = ("replace-irreversibly", "nothing may replace it");
 const ISOLATE: Value = ("isolate", "stops every other unit");
 const NO_DEPENDENCIES: Value = ("ignore-dependencies", "this unit only, at once");
-const NO_REQUIREMENTS: Value = ("ignore-requirements", "this unit only, still in order");
+const NO_REQUIREMENTS: Value = ("ignore-requirements", "this unit only, in turn");
 const FLUSH: Value = ("flush", "cancels every queued job");
 const TRIGGERING: Value = ("triggering", "also stops what would start it");
-const RESTART_DEPENDENCIES: Value = ("restart-dependencies", "restarts what it depends on");
+const RESTART_DEPENDENCIES: Value = ("restart-dependencies", "restarts what it needs");
 
 /// `replace` is not among them: it is what happens without the flag, and the
 /// menu's first line. `isolate` and `restart-dependencies` are for a start
@@ -232,22 +254,20 @@ fn typed_on(on: &On, flags: &[&Flag]) -> Vec<String> {
     flags.iter().filter_map(typed).collect()
 }
 
-/// What a row says after its verb: what `ROOM` leaves it.
-/// In a window with one column (`alone`) there is no divider to move, so
-/// nothing is padded or cut here and the flags have the whole line.
-fn after_verb(verb: Verb, on: &[String], alone: bool) -> String {
-    let room = ROOM - verb.word().len();
+/// What a row says after its verb, which is padded to `verb` cells: what `ROOM`
+/// leaves it. In a window with one column (`alone`) there is no divider to move,
+/// so nothing is padded or cut here and the flags have the whole line.
+fn after_verb(verb: usize, on: &[String], alone: bool) -> String {
+    let room = ROOM.saturating_sub(verb);
     let said = match on.is_empty() {
         true => "--".to_string(),
         false => on.join(" "),
     };
-    if alone {
-        return said;
-    }
-    match said.chars().count() > room {
-        true => said.chars().take(room - 1).chain(['\u{2026}']).collect(),
-        false => format!("{said:room$}"),
-    }
+    let said = match alone {
+        true => said,
+        false => format!("{:room$}", truncate(&said, room)),
+    };
+    colour(QUIET, &said)
 }
 
 /// Whether the window is one column, which tui-core makes it under 80 cells.
@@ -255,37 +275,76 @@ fn alone() -> bool {
     tui_core::term::Terminal::size().is_ok_and(|(cols, _)| cols < 80)
 }
 
-/// A line of the pane for each flag: whether it is on, and what it does or the
-/// value picked. `at` is the one the cursor is on, which is drawn here and not
-/// by tui-core: its brackets take the colors out of a line, and the mark's is
-/// what says on.
-fn flag_lines(on: &On, flags: &[&Flag], at: Option<usize>) -> Vec<String> {
-    let widest = flags.iter().map(|f| f.name.len()).max().unwrap_or(0);
-    let line = |(i, f): (usize, &&Flag)| {
-        let step = step_of(on, f);
-        let mark = match step > 0 {
-            true => colour(PINK, "\u{2713}"),
-            false => colour(FAINT, "\u{b7}"),
-        };
-        let does = value_of(f, step).map_or(f.does.to_string(), |v| format!("={v}"));
-        let name = format!("{:widest$}", f.name);
-        match at == Some(i) {
-            true => {
-                let (open, close) = (colour(PINK, "["), colour(PINK, "]"));
-                format!("{open} {mark} {BOLD}{name}{OFF}  {DIM}{does}{OFF} {close}")
-            }
-            false => format!("  {mark} {name}  {DIM}{does}{OFF}"),
-        }
-    };
-    flags.iter().enumerate().map(line).collect()
+/// Whether a flag or a value is the one in use.
+fn mark(on: bool) -> String {
+    match on {
+        true => format!("\x1b[38;5;{PINK}m\u{2713}"),
+        false => format!("\x1b[38;5;{FAINT}m\u{b7}"),
+    }
 }
 
-/// The menu of a flag's values, the first of which is no flag at all.
-fn value_lines(flag: &Flag) -> Vec<String> {
-    let all = std::iter::once(&("replace", "the default: no flag")).chain(flag.values);
-    let widest = all.clone().map(|v| v.0.len()).max().unwrap_or(0);
-    all.map(|(value, does)| format!("{value:widest$}  {DIM}{does}{OFF}"))
-        .collect()
+/// The lines of the pane for the flags, and which of them the cursor can be on.
+/// Each has whether it is on, and what it does, after the value picked if it has
+/// one. In a pane without room for that beside the name it is on a line under it,
+/// and the value is after the name as it is typed.
+///
+/// `at` is the flag the cursor is on, which is drawn here and not by tui-core: its
+/// brackets take the colors out of a line, and the mark's is what says on.
+fn flag_lines(
+    on: &On,
+    flags: &[&Flag],
+    at: Option<usize>,
+    cells: usize,
+) -> (Vec<String>, Vec<usize>) {
+    let beside = cells >= AROUND + NAME + TEXT;
+    let (mut lines, mut stops) = (Vec::new(), Vec::new());
+    for (i, f) in flags.iter().enumerate() {
+        let step = step_of(on, f);
+        let value = step.checked_sub(1).and_then(|at| f.values.get(at));
+        let does = value.map_or(f.does, |v| v.1);
+        let is = value.map_or(String::new(), |v| format!("={}", v.0));
+        let (name, text) = match beside {
+            true => {
+                let name = (cells - AROUND - TEXT).min(VALUE);
+                let said = [is.as_str(), does].join(if is.is_empty() { "" } else { "  " });
+                (format!("{:name$}", f.name), format!("  {said:TEXT$}"))
+            }
+            false => {
+                let typed = format!("{}{is}", f.name);
+                (format!("{typed:NAME_ALONE$}"), String::new())
+            }
+        };
+        let mark = mark(step > 0);
+        stops.push(lines.len());
+        lines.push(match at == Some(i) {
+            true => {
+                let (open, close) = (colour(PINK, "["), colour(PINK, "]"));
+                format!("{open} {BOLD}{mark} {OFF}{BOLD}{name}{OFF}{DIM}{text}{OFF} {close}")
+            }
+            false => format!("  {mark} {OFF}{name}{DIM}{text}{OFF}")
+                .trim_end()
+                .into(),
+        });
+        if !beside {
+            lines.push(format!("    {DIM}{does}{OFF}"));
+        }
+    }
+    (lines, stops)
+}
+
+/// The menu of a flag's values, the first of which is no flag at all. `step` is
+/// the one in use.
+fn value_lines(flag: &Flag, step: usize) -> Vec<String> {
+    const REPLACE: Value = ("replace", "the default: replaces a job in the way");
+    let all = std::iter::once(&REPLACE).chain(flag.values);
+    let widest = all.clone().map(|v| v.1.len()).max().unwrap_or(0);
+    // Not `OFF` after the mark: the menu has the line under the cursor in bold,
+    // which goes on to the end of the name and not into what it does.
+    let line = |(i, (value, does)): (usize, &Value)| {
+        let mark = mark(i == step);
+        format!("{mark}\x1b[39m {value:VALUE$}{OFF}{DIM}  {does:widest$}{OFF}")
+    };
+    all.enumerate().map(line).collect()
 }
 
 /// What makes sense for a unit in this state, the likeliest first.
@@ -586,11 +645,21 @@ impl Screen for Act {
         };
         let mut out = vec![Row::leaf(back)];
         self.alone = alone();
-        for (i, verb) in self.choices().into_iter().enumerate() {
-            let flagged = !self.flags_at(i + 1).is_empty();
-            out.push(Row {
-                detail: flagged.then(|| after_verb(verb, &self.on_at(i + 1), self.alone)),
-                ..Row::leaf(verb.word())
+        let choices = self.choices();
+        let flagged = |i: usize| !self.flags_at(i + 1).is_empty();
+        // Of those with flags alone: `reset-failed` would take their room.
+        let widest = (0..choices.len())
+            .filter(|i| flagged(*i))
+            .map(|i| choices[i].word().len())
+            .max()
+            .unwrap_or(0);
+        for (i, verb) in choices.iter().enumerate() {
+            out.push(match flagged(i) {
+                true => Row {
+                    detail: Some(after_verb(widest, &self.on_at(i + 1), self.alone)),
+                    ..Row::leaf(format!("{:widest$}", verb.word()))
+                },
+                false => Row::leaf(verb.word()),
             });
         }
         out.push(Row::leaf("see its log"));
@@ -613,7 +682,11 @@ impl Screen for Act {
     }
 
     fn footer(&self) -> String {
-        "enter does what the row says".into()
+        // In a window with one column tui-core says it, on every row.
+        match self.alone || self.flags_at(self.sel).is_empty() {
+            true => "enter does what the row says".into(),
+            false => "enter runs it \u{b7} l sets its flags".into(),
+        }
     }
 
     fn focus(&mut self, sel: usize) {
@@ -676,32 +749,36 @@ impl Screen for Act {
             } else {
                 self.does(verb)
             };
-            out.extend(wrapped(does, cells));
+            // As many lines with `--now` as without, so that turning it on does not
+            // move the flag under the cursor.
+            let mut does = wrapped(does, cells);
+            let other = [self.does(verb), verb.does_now()].map(|d| wrapped(d, cells).len());
+            does.resize(other[0].max(other[1]), String::new());
+            out.extend(does);
             // Your own units and containers carry no one's ssh.
             let system = matches!(self.state, State::Unit(Manager::System, _));
             let stops =
                 matches!(verb, Verb::Stop | Verb::Restart) || (verb == Verb::Disable && now);
             // `isolate` stops whatever the unit does not ask for, sshd among it.
             let cuts = system && (isolates || (stops && carries_ssh(&self.name)));
-            if cuts && std::env::var_os("SSH_CONNECTION").is_some() {
-                out.push(String::new());
-                let why = "You are here over ssh, and this can cut you off.";
-                out.extend(wrapped(why, cells).iter().map(|l| colour(YEL, l)));
-            }
             if cmd.sudo && !self.sudo.on() {
                 out.push(String::new());
                 out.push(format!("{DIM}sudo may ask for your password.{OFF}"));
             }
             let flags = self.flags_at(sel);
             if !flags.is_empty() {
-                let keys = match self.in_pane {
-                    true => "space sets a flag, enter goes back",
-                    false => "l to set flags",
-                };
-                out.extend([String::new(), format!("{DIM}{keys}{OFF}")]);
-                self.stops = (out.len()..out.len() + flags.len()).collect();
+                out.extend([String::new(), format!("{DIM}Flags{OFF}")]);
                 let at = self.in_pane.then_some(self.stop);
-                out.extend(flag_lines(&self.on, &flags, at));
+                let (lines, stops) = flag_lines(&self.on, &flags, at, cols.into());
+                self.stops = stops.iter().map(|at| out.len() + at).collect();
+                out.extend(lines);
+            }
+            // Under the flags: one of them can bring it, and above them it moved
+            // the one under the cursor.
+            if cuts && std::env::var_os("SSH_CONNECTION").is_some() {
+                out.push(String::new());
+                let why = "You are here over ssh, and this can cut you off.";
+                out.extend(wrapped(why, cells).iter().map(|l| colour(YEL, l)));
             }
         }
         Pane {
@@ -712,6 +789,21 @@ impl Screen for Act {
 
     fn pane_stops(&self) -> Vec<usize> {
         self.stops.clone()
+    }
+
+    fn pane_stop_keys(&self) -> Option<Vec<FooterItem>> {
+        // Few words: on a third row the footer would push the screen up as the
+        // keys go into the pane.
+        let flags = self.flags_at(self.sel);
+        let space = match flags.get(self.stop)?.values.is_empty() {
+            true => "on/off",
+            false => "picks",
+        };
+        Some(vec![
+            FooterItem::new("j/k", "move"),
+            FooterItem::new("space", space),
+            FooterItem::new("enter/h", "to the list"),
+        ])
     }
 
     fn keys_in(&mut self, column: Option<Column>) {
@@ -742,7 +834,7 @@ impl Screen for Act {
             Action::Key(' ') => {
                 self.menu = Some(stop);
                 Flow::Menu {
-                    items: value_lines(flag),
+                    items: value_lines(flag, step_of(&self.on, flag)),
                     at: step_of(&self.on, flag),
                 }
             }
@@ -832,6 +924,7 @@ impl Screen for Act {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tui_core::width::{unstyled, width};
 
     fn of(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         let own = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
@@ -893,8 +986,12 @@ mod tests {
         set(&mut on, &JOB, 1);
         assert_eq!(typed_on(&on, &[&JOB]), ["--job-mode=fail"]);
         // The menu's lines are the values' own places: replace first.
-        assert!(value_lines(&JOB)[0].starts_with("replace "));
-        assert_eq!(value_lines(&JOB).len(), JOB.values.len() + 1);
+        let menu = value_lines(&JOB, 1);
+        let menu: Vec<_> = menu.iter().map(|l| unstyled(l)).collect();
+        assert!(menu[0].starts_with("\u{b7} replace "));
+        assert!(menu[1].starts_with("\u{2713} fail "), "the one in use");
+        assert_eq!(menu.len(), JOB.values.len() + 1);
+        assert!(menu.iter().all(|l| width(l) == width(&menu[0])));
         set(&mut on, &JOB, 0);
         assert!(on.is_empty());
     }
@@ -902,14 +999,46 @@ mod tests {
     #[test]
     fn a_row_is_as_wide_with_flags_as_without() {
         let long = ["--now", "--runtime", "--force"].map(String::from);
-        for verb in [Verb::Stop, Verb::Enable, Verb::Restart] {
-            for on in [&long[..0], &long[..1], &long[..]] {
-                let cells = verb.word().len() + after_verb(verb, on, false).chars().count();
-                assert_eq!(cells, ROOM);
-            }
+        let after = |on: &[String], alone| unstyled(&after_verb(7, on, alone)).into_owned();
+        for on in [&long[..0], &long[..1], &long[..]] {
+            assert_eq!(7 + width(&after(on, false)), ROOM);
         }
-        assert!(after_verb(Verb::Enable, &long, false).ends_with('\u{2026}'));
-        assert!(after_verb(Verb::Enable, &long, true).ends_with("--force"));
+        assert!(after(&long, false).ends_with('\u{2026}'));
+        assert!(after(&long, true).ends_with("--force"));
+    }
+
+    const VERBS: [Verb; 6] = [
+        Verb::Start,
+        Verb::Stop,
+        Verb::Restart,
+        Verb::Reload,
+        Verb::Enable,
+        Verb::Disable,
+    ];
+
+    /// In the narrowest pane beside a list, which is 42 wide, in one that has a
+    /// window of 72 to itself, and in wide ones.
+    #[test]
+    fn the_brackets_round_a_flag_stay_put_and_nothing_is_cut() {
+        for cells in [42, 70, 71, 72, 73, 140] {
+            let mut ends = Vec::new();
+            for verb in VERBS {
+                let all = flags(verb, &VERBS);
+                for (i, flag) in all.iter().enumerate() {
+                    for step in 0..=flag.values.len().max(1) {
+                        let mut on = On::new();
+                        set(&mut on, flag, step);
+                        let (lines, stops) = flag_lines(&on, &all, Some(i), cells);
+                        assert!(lines.iter().all(|l| width(&unstyled(l)) <= cells));
+                        let line = unstyled(&lines[stops[i]]).into_owned();
+                        assert!(line.starts_with('[') && line.ends_with(" ]"), "{line}");
+                        ends.push(width(&line));
+                    }
+                }
+            }
+            ends.dedup();
+            assert_eq!(ends.len(), 1, "{cells}: {ends:?}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ingest.service
 [  leave it as it is              ]│activating (auto-restart) for 4s
-   stop     --                     │
+   stop        --                  │
    restart     --                  │
    disable     --                  │
    see its log                     │

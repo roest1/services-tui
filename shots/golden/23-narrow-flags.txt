@@ -1,8 +1,8 @@
 sshd.service
    leave it as it is
 [  restart     --no-block                                              ]
-   reload     --
-   stop     --
+   reload      --
+   stop        --
    disable     --
    see its log
 

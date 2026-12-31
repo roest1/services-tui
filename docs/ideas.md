@@ -70,6 +70,28 @@ itself. Tried and rejected:
   covered what the action does, which changes with them.
 - **One choice on the row, stepped through.** Each useful combination is a step of its own.
 
+## A shape for all of it
+
+Proposed, and not decided. Only its first step is agreed to, which is the flags beside an
+action.
+
+- **An item screen.** `enter` on a unit opens one screen with three groups: *look* (log, status,
+  `cat`, dependencies, `show`), *fits now* (the 3 to 5 likely verbs) and *more* (the rest). It
+  opens on the log's row, which changes nothing. A verb that cannot run stays listed, dim, with
+  the reason. This would settle what `enter` does, below.
+- **Found by what is wanted.** Verbs carry search words that are not shown, so `/` and "never
+  start" finds `mask`.
+- **`:`** lists the commands that are not about one unit: `reboot`, `daemon-reload`, `list-jobs`.
+- **The journal's filters.** `enter` on a filter opens its values instead of going to the next
+  one, `+ filter` holds the rarer ones, and `enter` on a field of a log entry adds it as a filter.
+- **Verbs that can cut a machine off or lose something** (`isolate`, `clean`, `poweroff`,
+  `podman rm`): `enter` arms, `y` runs.
+- **A table of verbs** in place of `enum Verb`, with a test that fails when `systemctl --help`
+  has a verb that is neither offered nor argued against here.
+
+In order: the table and the groups, `enter`, the journal's filters, `:`, then `podman`'s
+remaining verbs.
+
 ## `enter`, `a` and the log
 
 `enter` opens a unit's log, `a` its actions, `r` the actions with restart chosen, and `c` its

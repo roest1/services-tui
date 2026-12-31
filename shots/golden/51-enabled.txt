@@ -1,7 +1,7 @@
 report.timer
 [  back                           ]│active (waiting) for 1s
    restart     --                  │
-   stop     --                     │$ sudo systemctl enable --now report.timer
+   stop        --                  │$ sudo systemctl enable --now report.timer
    disable     --                  │Done.
    see its log                     │
                                    │

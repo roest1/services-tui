@@ -1,7 +1,7 @@
 report.timer
 [  back                           ]│active (waiting) for 1s
    restart     --                  │
-   stop     --                     │$ sudo systemctl restart --show-transaction report.timer
+   stop        --                  │$ sudo systemctl restart --show-transaction report.timer
    disable     --                  │Done.
    see its log                     │Enqueued anchor job 4711 report.timer/restart.
                                    │
