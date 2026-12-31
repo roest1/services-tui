@@ -38,6 +38,8 @@ enum Line {
 struct Detail {
     props: HashMap<String, String>,
     log: Vec<Entry>,
+    /// What was said in place of the log, when it could not be read.
+    refused: Option<String>,
 }
 
 pub struct UnitList {
@@ -275,9 +277,12 @@ fn detail((manager, name): &Key, sudo: bool) -> Detail {
         "json",
     ])
     .sudo(sudo);
+    let log = log.run();
     Detail {
         props: props_of(&shown.run().stdout),
-        log: log.run().stdout.lines().filter_map(entry).collect(),
+        log: log.stdout.lines().filter_map(entry).collect(),
+        // Nothing found is an exit of 1 with nothing said.
+        refused: (!log.ok && !log.stderr.is_empty()).then_some(log.stderr),
     }
 }
 
@@ -532,6 +537,14 @@ impl Screen for UnitList {
             if self.sudo.blind() && !u.user {
                 let said = "The system's log is closed to you. S for sudo mode.";
                 out.extend(wrapped(said, cells).iter().map(|l| colour(YEL, l)));
+            } else if let Some(e) = &d.refused {
+                out.extend(wrapped(e, cells).iter().map(|l| colour(RED, l)));
+                // sudo forgets the password after a while, with sudo mode on.
+                if self.sudo.on() && e.starts_with("sudo:") {
+                    let said = "So its log was not read. S leaves sudo mode, and S again says \
+                                how to have it back.";
+                    out.extend(wrapped(said, cells).iter().map(|l| colour(YEL, l)));
+                }
             } else if !d.props.is_empty() {
                 out.push(colour(FAINT, "nothing in the log"));
             }
